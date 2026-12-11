@@ -54,7 +54,8 @@ def main() -> None:
         method="POST",
     )
     try:
-        with urllib.request.urlopen(req, timeout=0.6):
+        opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+        with opener.open(req, timeout=0.6):
             pass
     except Exception:
         pass

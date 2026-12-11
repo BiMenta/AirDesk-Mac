@@ -7,6 +7,8 @@ import json
 import logging
 import os
 import secrets
+import socket  # Re-exported for test monkeypatching (backend.main.socket)
+import subprocess  # Re-exported for test monkeypatching (backend.main.subprocess)
 import sys
 import tempfile
 import threading
@@ -21,11 +23,15 @@ if not __package__:
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 import httpx
+import psutil  # Re-exported for test monkeypatching (backend.main.psutil)
 from fastapi import Depends, FastAPI, HTTPException, Request, Response, WebSocket, WebSocketDisconnect
+from fastapi.responses import HTMLResponse
 from pydantic import ValidationError
 from starlette.exceptions import HTTPException as StarletteHTTPException
 from starlette.staticfiles import StaticFiles
 
+from backend import pairing as _pairing
+from backend.app_paths import get_data_dir, get_frontend_dist_dir
 from backend.collectors.ai_monitor import AiMonitor
 from backend.collectors.daily_stats import DailyStatsCollector
 from backend.collectors.lyrics_provider import LyricsProvider, Result
@@ -33,7 +39,20 @@ from backend.collectors.media_collector import SETTINGS_PATH as DEFAULT_SETTINGS
 from backend.collectors.netease_probe import upcoming_track_metas
 from backend.collectors.system_collector import SystemCollector
 from backend.collectors.weather_collector import WeatherCollector
+from backend.awdl_manager import AwdlBridgeManager
 from backend.demo_presets import DemoPresets
+from backend.ios_usb_manager import IosUsbManager
+from backend.pairing import (
+    _DARWIN_SKIP_IF_PREFIXES,
+    _FAKE_IP_NET,
+    _GENERIC_SKIP_IF_TOKENS,
+    _discover_bonjour_hostname,
+    _discover_lan_ipv4s,
+    _discover_usb_bridge_ipv4s,
+    _is_usable_lan_ipv4,
+    render_pair_page as _render_pair_page,
+    render_qr_svg,
+)
 from backend.schemas import (
     AirDeskCommand, AirDeskSnapshot, AiEventInput, ConnectionMeta, MediaState, SystemMetrics, TabletEcoOptions, WeatherState,
 )
@@ -41,15 +60,32 @@ from backend.tablet_power import TabletPowerManager
 from backend.usb_manager import UsbManager
 
 PORT = int(os.getenv('AIRDESK_PORT', '18720'))
-DIST = Path(__file__).resolve().parents[1] / 'frontend' / 'dist'
+_DEFAULT_FRONTEND_DIST = get_frontend_dist_dir()
+FRONTEND_DIST = _DEFAULT_FRONTEND_DIST
+DIST = FRONTEND_DIST
 LOG = logging.getLogger(__name__)
 
 
-LAN_PIN_PATH = Path(__file__).resolve().parent / '.cache' / 'lan_pin.txt'
+_DEFAULT_LAN_PIN_PATH = get_data_dir() / 'lan_pin.txt'
+LAN_PIN_PATH = _DEFAULT_LAN_PIN_PATH
 LAN_PIN_MAX_FAILURES = 5
 LAN_PIN_LOCKOUT_SECONDS = 60.0
 _lan_pin_lock = threading.Lock()
 _lan_pin_failures: dict[str, tuple[int, float]] = {}
+
+
+def _resolve_lan_pin_path() -> Path:
+    if LAN_PIN_PATH != _DEFAULT_LAN_PIN_PATH:
+        return LAN_PIN_PATH
+    return get_data_dir() / 'lan_pin.txt'
+
+
+def _resolve_frontend_dist() -> Path:
+    if DIST != _DEFAULT_FRONTEND_DIST:
+        return DIST
+    if FRONTEND_DIST != _DEFAULT_FRONTEND_DIST:
+        return FRONTEND_DIST
+    return get_frontend_dist_dir()
 
 
 def reset_lan_pin_rate_limit() -> None:
@@ -92,7 +128,7 @@ def get_or_create_lan_pin(pin_path: Path | None = None) -> str:
     override = os.getenv('AIRDESK_LAN_PIN', '').strip()
     if 4 <= len(override) <= 16:
         return override
-    path = LAN_PIN_PATH if pin_path is None else pin_path
+    path = _resolve_lan_pin_path() if pin_path is None else pin_path
     with _lan_pin_lock:
         try:
             saved = path.read_text(encoding='utf-8').strip()
@@ -150,7 +186,7 @@ async def _require_lan_pin(request: Request) -> None:
 
 def _same_ws_origin(origin_header: str, host_header: str) -> bool:
     try:
-        origin, host = urlsplit(origin_header), urlsplit(f'//{host_header}')
+        origin, host = urlsplit(origin_header), urlsplit(f'//{host_header.strip()}')
         default_port = {'http': 80, 'https': 443}.get(origin.scheme)
         if (default_port is None or not origin.hostname or not host.hostname
                 or origin.username is not None or host.username is not None
@@ -158,9 +194,26 @@ def _same_ws_origin(origin_header: str, host_header: str) -> bool:
             return False
         origin_port = origin.port if origin.port is not None else default_port
         host_port = host.port if host.port is not None else default_port
-        return origin.hostname.casefold() == host.hostname.casefold() and origin_port == host_port
+        origin_host = origin.hostname.rstrip('.').casefold()
+        target_host = host.hostname.rstrip('.').casefold()
+        return bool(origin_host) and origin_host == target_host and origin_port == host_port
     except ValueError:
         return False
+
+
+async def _require_loopback(request: Request) -> None:
+    if not _loopback_request(request):
+        raise HTTPException(403, 'loopback_only')
+
+
+def discover_lan_info(host: str | None = None, port: int = PORT) -> dict[str, object]:
+    return _pairing.discover_lan_info(
+        host=host,
+        port=port,
+        pin_provider=get_or_create_lan_pin,
+        bonjour_resolver=_discover_bonjour_hostname,
+        is_loopback=is_loopback_host,
+    )
 
 
 _build_id_cache: dict[Path, tuple[int, int, str]] = {}
@@ -184,10 +237,11 @@ def _read_build_id(dist: Path) -> str:
 
 class AirDesk:
     def __init__(self, port: int, lyrics: LyricsProvider, client: httpx.AsyncClient | None = None,
-                 dist: Path = DIST) -> None:
+                 dist: Path | None = None) -> None:
+        resolved_dist = _resolve_frontend_dist() if dist is None else dist
         self.port, self.lyrics = port, lyrics
-        self.dist = dist
-        self.build_id = _read_build_id(dist)
+        self.dist = resolved_dist
+        self.build_id = _read_build_id(resolved_dist)
         self.media = MediaCollector(client=client, on_update=self._on_media_asset_ready)
         settings_path = self.media._settings_path
         self.daily_stats = DailyStatsCollector(
@@ -198,6 +252,13 @@ class AirDesk:
         self.weather = WeatherState()
         self.ai = AiMonitor()
         self.usb = UsbManager(port)
+        self.ios_usb = IosUsbManager(port, on_state_change=self.publish)
+        self.awdl = AwdlBridgeManager(
+            port,
+            pin_path=_resolve_lan_pin_path(),
+            name_resolver=_discover_bonjour_hostname,
+            on_state_change=self.publish,
+        )
         self._last_usb_wall = time.time()
         self._last_usb_mono = time.monotonic()
         self.tablet_power = TabletPowerManager(adb_runner=self.usb._adb)
@@ -234,6 +295,17 @@ class AirDesk:
         settings['tablet_eco_options'] = options.model_dump()
         self.media._atomic_write(self.media._settings_path, json.dumps(settings, ensure_ascii=False).encode('utf-8'))
 
+    def ipad_transport_status(self) -> tuple[bool, str, bool, str]:
+        usb_active = bool(self.ios_usb.connected)
+        awdl_peers = int(self.awdl.connected_peers)
+        awdl_ready = bool(self.awdl.ready)
+        awdl_service_name = str(self.awdl.service_name or '')
+        if usb_active:
+            return True, 'usb', awdl_ready, awdl_service_name
+        if awdl_peers > 0:
+            return True, 'awdl', awdl_ready, awdl_service_name
+        return False, '', awdl_ready, awdl_service_name
+
     def snapshot(self) -> AirDeskSnapshot:
         now = int(time.time() * 1000)
         demo = self.demo.enabled
@@ -243,6 +315,7 @@ class AirDesk:
             if media.duration_ms > 0:
                 position = min(position, media.duration_ms)
             media = media.model_copy(update={'position_ms': position, 'position_updated_at': now})
+        ipad_connected, ipad_transport, awdl_ready, awdl_service_name = self.ipad_transport_status()
         return AirDeskSnapshot(media=media,
                                ai=self.demo.ai() if demo else self.ai.snapshot(),
                                system=self.demo.system() if demo else self.metrics,
@@ -253,8 +326,13 @@ class AirDesk:
                                                    tablet_eco_mode=self.tablet_eco_mode,
                                                    tablet_eco_applied=self.tablet_eco_applied,
                                                    tablet_eco_summary=self.tablet_eco_summary,
-                                                    tablet_eco_options=self.tablet_eco_options,
-                                                    build_id=self.build_id))
+                                                   tablet_eco_options=self.tablet_eco_options,
+                                                   build_id=self.build_id,
+                                                   host_platform=sys.platform,
+                                                   ipad_connected=ipad_connected,
+                                                   ipad_transport=ipad_transport,
+                                                   awdl_ready=awdl_ready,
+                                                   awdl_service_name=awdl_service_name))
 
     def publish(self) -> None:
         for subscriber in self.subscribers:
@@ -542,6 +620,11 @@ class AirDesk:
             except Exception:
                 LOG.exception('Could not restore tablet settings on shutdown; backup retained for recovery')
 
+        await asyncio.gather(
+            self.awdl.stop(),
+            self.ios_usb.stop(),
+            return_exceptions=True,
+        )
         jobs = [self._lyric_job, self._lyric_queue_job, *self._lyric_prefetch_jobs.values()]
         pending = [job for job in jobs if job is not None]
         for job in pending:
@@ -577,11 +660,46 @@ class SpaFiles(StaticFiles):
             return await super().get_response('index.html', scope)
 
 
-def create_app(port: int = PORT, dist: Path = DIST) -> FastAPI:
+def _native_bridge_disabled() -> bool:
+    return os.getenv('AIRDESK_DISABLE_NATIVE_BRIDGE', '').strip().lower() in {'1', 'true', 'yes', 'on'}
+
+
+def create_app(port: int = PORT, dist: Path | None = None, host: str | None = None) -> FastAPI:
+    resolved_dist = _resolve_frontend_dist() if dist is None else dist
+
+    def _effective_host() -> str:
+        return host if host is not None else os.environ.get('AIRDESK_HOST', '127.0.0.1')
+
+    async def _build_lan_info(app_instance: FastAPI) -> dict[str, object]:
+        info = dict(await asyncio.to_thread(discover_lan_info, _effective_host(), port))
+        info.setdefault('usbBridgeUrls', [])
+        state: AirDesk | None = getattr(app_instance.state, 'airdesk', None)
+        if state is not None:
+            ipad_connected, ipad_transport, awdl_ready, awdl_service_name = state.ipad_transport_status()
+        else:
+            ipad_connected, ipad_transport, awdl_ready, awdl_service_name = False, '', False, ''
+        info.update({
+            'awdlReady': awdl_ready,
+            'awdlServiceName': awdl_service_name,
+            'ipadConnected': ipad_connected,
+            'ipadTransport': ipad_transport,
+        })
+        return info
+
     @asynccontextmanager
     async def lifespan(app: FastAPI):
         async with httpx.AsyncClient(timeout=httpx.Timeout(5), headers={'User-Agent': 'AirDesk/1.0'}) as client:
-            state = app.state.airdesk = AirDesk(port, LyricsProvider(client), client, dist=dist)
+            state = app.state.airdesk = AirDesk(port, LyricsProvider(client), client, dist=resolved_dist)
+            if sys.platform == 'darwin' and not _native_bridge_disabled():
+                get_or_create_lan_pin()
+                try:
+                    await state.ios_usb.start()
+                except Exception:
+                    LOG.exception('Failed to start IosUsbManager')
+                try:
+                    await state.awdl.start()
+                except Exception:
+                    LOG.exception('Failed to start AwdlBridgeManager')
             workers = [asyncio.create_task(periodic(poll, interval)) for poll, interval in (
                 (state.poll_media, 0.25), (state.poll_audio, 1.5), (state.poll_system, 1.5),
                 (state.poll_ai, 1.0), (state.poll_usb, 3.0), (state.poll_weather, 1800.0))]
@@ -603,6 +721,15 @@ def create_app(port: int = PORT, dist: Path = DIST) -> FastAPI:
     async def lan_status(request: Request):
         loopback = _loopback_request(request)
         return {'lanAuthRequired': not loopback, 'authorized': loopback or _http_pin_matches(request)}
+
+    @app.get('/api/lan-info', dependencies=[Depends(_require_loopback)])
+    async def lan_info(request: Request):
+        return await _build_lan_info(request.app)
+
+    @app.get('/pair', response_class=HTMLResponse, dependencies=[Depends(_require_loopback)])
+    async def pair_page(request: Request):
+        info = await _build_lan_info(request.app)
+        return HTMLResponse(_render_pair_page(info), headers={'Cache-Control': 'no-store'})
 
     @app.get('/api/snapshot', dependencies=[Depends(_require_lan_pin)])
     async def snapshot(request: Request):
@@ -708,8 +835,8 @@ def create_app(port: int = PORT, dist: Path = DIST) -> FastAPI:
             except asyncio.CancelledError:
                 pass
 
-    if (dist / 'index.html').is_file():
-        app.mount('/', SpaFiles(directory=dist, html=True), name='spa')
+    if (resolved_dist / 'index.html').is_file():
+        app.mount('/', SpaFiles(directory=resolved_dist, html=True), name='spa')
     return app
 
 
@@ -718,4 +845,4 @@ app = create_app()
 if __name__ == '__main__':
     import uvicorn
 
-    uvicorn.run(app, host='127.0.0.1', port=PORT)
+    uvicorn.run(app, host=os.environ.get('AIRDESK_HOST', '127.0.0.1'), port=PORT)
