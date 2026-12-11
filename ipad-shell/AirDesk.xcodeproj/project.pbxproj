@@ -1,0 +1,330 @@
+// !$*UTF8*$!
+{
+	archiveVersion = 1;
+	classes = {
+	};
+	objectVersion = 56;
+	objects = {
+
+/* Begin PBXBuildFile section */
+		AD1000010000000000000001 /* AirDeskApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = AD2000010000000000000001 /* AirDeskApp.swift */; };
+		AD1000020000000000000002 /* AppDelegate.swift in Sources */ = {isa = PBXBuildFile; fileRef = AD2000020000000000000002 /* AppDelegate.swift */; };
+		AD1000030000000000000003 /* KeychainStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = AD2000030000000000000003 /* KeychainStore.swift */; };
+		AD1000040000000000000004 /* TunnelCoordinator.swift in Sources */ = {isa = PBXBuildFile; fileRef = AD2000040000000000000004 /* TunnelCoordinator.swift */; };
+		AD1000050000000000000005 /* AirDeskWebView.swift in Sources */ = {isa = PBXBuildFile; fileRef = AD2000050000000000000005 /* AirDeskWebView.swift */; };
+		AD1000060000000000000006 /* PairingOverlayView.swift in Sources */ = {isa = PBXBuildFile; fileRef = AD2000060000000000000006 /* PairingOverlayView.swift */; };
+		AD1000070000000000000007 /* QRScannerView.swift in Sources */ = {isa = PBXBuildFile; fileRef = AD2000070000000000000007 /* QRScannerView.swift */; };
+		AD10000A000000000000000A /* NotificationManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = AD20000B000000000000000B /* NotificationManager.swift */; };
+		AD1000080000000000000008 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = AD2000080000000000000008 /* Assets.xcassets */; };
+		AD1000090000000000000009 /* AirDeskTunnelKit in Frameworks */ = {isa = PBXBuildFile; productRef = AD7000020000000000000002 /* AirDeskTunnelKit */; };
+/* End PBXBuildFile section */
+
+/* Begin PBXFileReference section */
+		AD2000010000000000000001 /* AirDeskApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AirDeskApp.swift; sourceTree = "<group>"; };
+		AD2000020000000000000002 /* AppDelegate.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppDelegate.swift; sourceTree = "<group>"; };
+		AD2000030000000000000003 /* KeychainStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = KeychainStore.swift; sourceTree = "<group>"; };
+		AD2000040000000000000004 /* TunnelCoordinator.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TunnelCoordinator.swift; sourceTree = "<group>"; };
+		AD2000050000000000000005 /* AirDeskWebView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AirDeskWebView.swift; sourceTree = "<group>"; };
+		AD2000060000000000000006 /* PairingOverlayView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PairingOverlayView.swift; sourceTree = "<group>"; };
+		AD2000070000000000000007 /* QRScannerView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = QRScannerView.swift; sourceTree = "<group>"; };
+		AD20000B000000000000000B /* NotificationManager.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NotificationManager.swift; sourceTree = "<group>"; };
+		AD2000080000000000000008 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
+		AD2000090000000000000009 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
+		AD20000A000000000000000A /* AirDesk.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = AirDesk.app; sourceTree = BUILT_PRODUCTS_DIR; };
+/* End PBXFileReference section */
+
+/* Begin PBXFrameworksBuildPhase section */
+		AD4000020000000000000002 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				AD1000090000000000000009 /* AirDeskTunnelKit in Frameworks */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXFrameworksBuildPhase section */
+
+/* Begin PBXGroup section */
+		AD3000010000000000000001 = {
+			isa = PBXGroup;
+			children = (
+				AD3000020000000000000002 /* AirDeskApp */,
+				AD3000030000000000000003 /* Products */,
+			);
+			sourceTree = "<group>";
+		};
+		AD3000020000000000000002 /* AirDeskApp */ = {
+			isa = PBXGroup;
+			children = (
+				AD2000010000000000000001 /* AirDeskApp.swift */,
+				AD2000020000000000000002 /* AppDelegate.swift */,
+				AD2000030000000000000003 /* KeychainStore.swift */,
+				AD2000040000000000000004 /* TunnelCoordinator.swift */,
+				AD2000050000000000000005 /* AirDeskWebView.swift */,
+				AD2000060000000000000006 /* PairingOverlayView.swift */,
+				AD2000070000000000000007 /* QRScannerView.swift */,
+				AD20000B000000000000000B /* NotificationManager.swift */,
+				AD2000080000000000000008 /* Assets.xcassets */,
+				AD2000090000000000000009 /* Info.plist */,
+			);
+			path = AirDeskApp;
+			sourceTree = "<group>";
+		};
+		AD3000030000000000000003 /* Products */ = {
+			isa = PBXGroup;
+			children = (
+				AD20000A000000000000000A /* AirDesk.app */,
+			);
+			name = Products;
+			sourceTree = "<group>";
+		};
+/* End PBXGroup section */
+
+/* Begin PBXNativeTarget section */
+		AD5000010000000000000001 /* AirDesk */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = AD6000110000000000000011 /* Build configuration list for PBXNativeTarget "AirDesk" */;
+			buildPhases = (
+				AD4000010000000000000001 /* Sources */,
+				AD4000020000000000000002 /* Frameworks */,
+				AD4000030000000000000003 /* Resources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			name = AirDesk;
+			packageProductDependencies = (
+				AD7000020000000000000002 /* AirDeskTunnelKit */,
+			);
+			productName = AirDesk;
+			productReference = AD20000A000000000000000A /* AirDesk.app */;
+			productType = "com.apple.product-type.application";
+		};
+/* End PBXNativeTarget section */
+
+/* Begin PBXProject section */
+		AD8000010000000000000001 /* Project object */ = {
+			isa = PBXProject;
+			attributes = {
+				BuildIndependentTargetsInParallel = 1;
+				LastSwiftUpdateCheck = 1600;
+				LastUpgradeCheck = 1600;
+				TargetAttributes = {
+					AD5000010000000000000001 = {
+						CreatedOnToolsVersion = 16.0;
+					};
+				};
+			};
+			buildConfigurationList = AD6000100000000000000010 /* Build configuration list for PBXProject "AirDesk" */;
+			compatibilityVersion = "Xcode 14.0";
+			developmentRegion = zh-Hans;
+			hasScannedForEncodings = 0;
+			knownRegions = (
+				en,
+				"zh-Hans",
+				Base,
+			);
+			mainGroup = AD3000010000000000000001;
+			packageReferences = (
+				AD7000010000000000000001 /* XCLocalSwiftPackageReference "AirDeskTunnelKit" */,
+			);
+			productRefGroup = AD3000030000000000000003 /* Products */;
+			projectDirPath = "";
+			projectRoot = "";
+			targets = (
+				AD5000010000000000000001 /* AirDesk */,
+			);
+		};
+/* End PBXProject section */
+
+/* Begin PBXResourcesBuildPhase section */
+		AD4000030000000000000003 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				AD1000080000000000000008 /* Assets.xcassets in Resources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXResourcesBuildPhase section */
+
+/* Begin PBXSourcesBuildPhase section */
+		AD4000010000000000000001 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				AD1000010000000000000001 /* AirDeskApp.swift in Sources */,
+				AD1000020000000000000002 /* AppDelegate.swift in Sources */,
+				AD1000030000000000000003 /* KeychainStore.swift in Sources */,
+				AD1000040000000000000004 /* TunnelCoordinator.swift in Sources */,
+				AD1000050000000000000005 /* AirDeskWebView.swift in Sources */,
+				AD1000060000000000000006 /* PairingOverlayView.swift in Sources */,
+				AD1000070000000000000007 /* QRScannerView.swift in Sources */,
+				AD10000A000000000000000A /* NotificationManager.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXSourcesBuildPhase section */
+
+/* Begin XCBuildConfiguration section */
+		AD6000010000000000000001 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				CLANG_ANALYZER_NONNULL = YES;
+				CLANG_CXX_LANGUAGE_STANDARD = "gnu++20";
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				CLANG_WARN_BLOCK_CAPTURE_AUTORELEASING = YES;
+				CLANG_WARN_BOOL_CONVERSION = YES;
+				CLANG_WARN_CONSTANT_CONVERSION = YES;
+				CLANG_WARN_EMPTY_BODY = YES;
+				CLANG_WARN_ENUM_CONVERSION = YES;
+				CLANG_WARN_INT_CONVERSION = YES;
+				CLANG_WARN_UNREACHABLE_CODE = YES;
+				COPY_PHASE_STRIP = NO;
+				DEBUG_INFORMATION_FORMAT = dwarf;
+				ENABLE_STRICT_OBJC_MSGSEND = YES;
+				ENABLE_TESTABILITY = YES;
+				GCC_C_LANGUAGE_STANDARD = gnu17;
+				GCC_DYNAMIC_NO_PIC = NO;
+				GCC_NO_COMMON_BLOCKS = YES;
+				GCC_OPTIMIZATION_LEVEL = 0;
+				GCC_PREPROCESSOR_DEFINITIONS = (
+					"DEBUG=1",
+					"$(inherited)",
+				);
+				IPHONEOS_DEPLOYMENT_TARGET = 16.0;
+				MTL_ENABLE_DEBUG_INFO = INCLUDE_SOURCE;
+				ONLY_ACTIVE_ARCH = YES;
+				SDKROOT = iphoneos;
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = DEBUG;
+				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
+				SWIFT_VERSION = 5.0;
+			};
+			name = Debug;
+		};
+		AD6000020000000000000002 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				CLANG_ANALYZER_NONNULL = YES;
+				CLANG_CXX_LANGUAGE_STANDARD = "gnu++20";
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				CLANG_WARN_BLOCK_CAPTURE_AUTORELEASING = YES;
+				CLANG_WARN_BOOL_CONVERSION = YES;
+				CLANG_WARN_CONSTANT_CONVERSION = YES;
+				CLANG_WARN_EMPTY_BODY = YES;
+				CLANG_WARN_ENUM_CONVERSION = YES;
+				CLANG_WARN_INT_CONVERSION = YES;
+				CLANG_WARN_UNREACHABLE_CODE = YES;
+				COPY_PHASE_STRIP = NO;
+				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
+				ENABLE_NS_ASSERTIONS = NO;
+				ENABLE_STRICT_OBJC_MSGSEND = YES;
+				GCC_C_LANGUAGE_STANDARD = gnu17;
+				GCC_NO_COMMON_BLOCKS = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 16.0;
+				MTL_ENABLE_DEBUG_INFO = NO;
+				SDKROOT = iphoneos;
+				SWIFT_COMPILATION_MODE = wholemodule;
+				SWIFT_OPTIMIZATION_LEVEL = "-O";
+				SWIFT_VERSION = 5.0;
+				VALIDATE_PRODUCT = YES;
+			};
+			name = Release;
+		};
+		AD6000030000000000000003 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = AirDeskApp/Info.plist;
+				IPHONEOS_DEPLOYMENT_TARGET = 16.0;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+				);
+				MARKETING_VERSION = 1.0.0;
+				PRODUCT_BUNDLE_IDENTIFIER = com.airdesk.ipad;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
+				SUPPORTS_MACCATALYST = NO;
+				SUPPORTS_MAC_DESIGNED_FOR_IPHONE_IPAD = NO;
+				SWIFT_EMIT_LOC_STRINGS = YES;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Debug;
+		};
+		AD6000040000000000000004 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = AirDeskApp/Info.plist;
+				IPHONEOS_DEPLOYMENT_TARGET = 16.0;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+				);
+				MARKETING_VERSION = 1.0.0;
+				PRODUCT_BUNDLE_IDENTIFIER = com.airdesk.ipad;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
+				SUPPORTS_MACCATALYST = NO;
+				SUPPORTS_MAC_DESIGNED_FOR_IPHONE_IPAD = NO;
+				SWIFT_EMIT_LOC_STRINGS = YES;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Release;
+		};
+/* End XCBuildConfiguration section */
+
+/* Begin XCConfigurationList section */
+		AD6000100000000000000010 /* Build configuration list for PBXProject "AirDesk" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				AD6000010000000000000001 /* Debug */,
+				AD6000020000000000000002 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		AD6000110000000000000011 /* Build configuration list for PBXNativeTarget "AirDesk" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				AD6000030000000000000003 /* Debug */,
+				AD6000040000000000000004 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+/* End XCConfigurationList section */
+
+/* Begin XCLocalSwiftPackageReference section */
+		AD7000010000000000000001 /* XCLocalSwiftPackageReference "AirDeskTunnelKit" */ = {
+			isa = XCLocalSwiftPackageReference;
+			relativePath = AirDeskTunnelKit;
+		};
+/* End XCLocalSwiftPackageReference section */
+
+/* Begin XCSwiftPackageProductDependency section */
+		AD7000020000000000000002 /* AirDeskTunnelKit */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = AD7000010000000000000001 /* XCLocalSwiftPackageReference "AirDeskTunnelKit" */;
+			productName = AirDeskTunnelKit;
+		};
+/* End XCSwiftPackageProductDependency section */
+	};
+	rootObject = AD8000010000000000000001 /* Project object */;
+}

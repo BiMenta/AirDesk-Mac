@@ -1,0 +1,9 @@
+# SwiftPM build artifacts
+AirDeskTunnelKit/.build/
+AirDeskTunnelKit/.swiftpm/
+
+# Xcode user-specific state
+*.xcuserstate
+xcuserdata/
+DerivedData/
+.DS_Store
