@@ -113,6 +113,7 @@ class SystemMetrics(CamelModel):
     vram_used_gb: Optional[float] = None
     vram_total_gb: Optional[float] = None
     gpu_temp_c: Optional[int] = None
+    gpu_unified_memory: bool = Field(default=False, alias="gpuUnifiedMemory")
 
 
 WeatherCondition = Literal["clear", "partly_cloudy", "cloudy", "fog", "rain", "snow", "storm"]
@@ -146,6 +147,11 @@ class ConnectionMeta(CamelModel):
     tablet_eco_options: TabletEcoOptions = Field(default_factory=TabletEcoOptions)
     tablet_eco_summary: list[str] = Field(default_factory=list)
     build_id: str = ""
+    host_platform: str = Field(default="", alias="hostPlatform")
+    ipad_connected: bool = Field(default=False, alias="ipadConnected")
+    ipad_transport: str = Field(default="", alias="ipadTransport")
+    awdl_ready: bool = Field(default=False, alias="awdlReady")
+    awdl_service_name: str = Field(default="", alias="awdlServiceName")
 
 
 class AiStateEnvelope(CamelModel):

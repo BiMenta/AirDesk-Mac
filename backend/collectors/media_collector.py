@@ -20,30 +20,38 @@ from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 
 import httpx
 
+from backend.app_paths import get_data_dir
+from backend.collectors import macos_audio
+from backend.collectors.macos_media import MacMediaSnapshot, MacOSMediaBackend, search_netease_cover
 from backend.collectors.netease_probe import (
     NetEaseProbe, load_liked_song_ids, trigger_netease_like_hotkey, upcoming_tracks,
 )
 from backend.schemas import AudioOutputDevice, MediaState
 
 
-COVER_CACHE_DIR = Path(__file__).resolve().parents[1] / '.cache' / 'covers'
-SETTINGS_PATH = COVER_CACHE_DIR.parent / 'settings.json'
+COVER_CACHE_DIR = get_data_dir() / 'covers'
+SETTINGS_PATH = get_data_dir() / 'settings.json'
 MAX_HD_COVER_BYTES = 2 * 1024**2
 SMTC_TIMEOUT = 2.0
 _COVER_ID = re.compile(r'[a-zA-Z0-9._-]+\.jpg')
 LOG = logging.getLogger(__name__)
 _OUTPUT_KINDS = (
-    ('virtual', re.compile(r'vb-audio|voicemeeter|steam streaming|cable|mixline|virtual', re.I)),
-    ('headphones', re.compile(r'耳机|headphone|headset|earphone|airpods|buds|wh-|wf-', re.I)),
-    ('display', re.compile(r'nvidia|amd high definition|hdmi|displayport|monitor|q24', re.I)),
+    ('virtual', re.compile(r'vb-audio|voicemeeter|steam streaming|cable|mixline|virtual|blackhole|soundflower|loopback|zoomaudio|teams audio', re.I)),
+    ('headphones', re.compile(r'耳机|headphone|headset|earphone|airpods|freebuds|buds|wh-|wf-', re.I)),
+    ('display', re.compile(r'nvidia|amd high definition|hdmi|displayport|monitor|q24|studio display|pro display', re.I)),
 )
 _OUTPUT_ORDER = {'headphones': 0, 'speaker': 1, 'display': 2, 'virtual': 3}
 _MUSIC_APPS = re.compile(
-    r'cloudmusic|qqmusic|spotify|applemusic|kugou|kuwo|foobar2000|musicbee|aimp|tidal|yesplaymusic|lx-music|listen1|itunes|qobuz|deezer|cider',
+    r'cloudmusic|qqmusic|spotify|applemusic|kugou|kuwo|foobar2000|musicbee|aimp|tidal|'
+    r'yesplaymusic|lx-music|listen1|itunes|qobuz|deezer|cider|'
+    r'com\.apple\.music|com\.netease\.163music|neteasemusic|com\.tencent\.qqmusicmac|'
+    r'com\.spotify\.client|com\.tidal\.desktop|com\.colliderli\.iina|org\.videolan\.vlc|com\.apple\.itunes',
     re.I,
 )
 _BROWSER_APPS = re.compile(
-    r'msedge|chrome|firefox|brave|opera|vivaldi|arc\.exe|360se|360chrome|quark|waterfox|zen',
+    r'msedge|chrome|firefox|brave|opera|vivaldi|arc\.exe|360se|360chrome|quark|waterfox|zen|'
+    r'com\.apple\.safari|com\.google\.chrome|company\.thebrowser\.browser|org\.mozilla\.firefox|'
+    r'com\.microsoft\.edgemac|com\.brave\.browser|com\.operasoftware\.opera|com\.vivaldi\.vivaldi|app\.zen-browser\.zen',
     re.I,
 )
 _STICKY_GRACE_SECONDS = 3.5
@@ -51,7 +59,7 @@ _STICKY_GRACE_SECONDS = 3.5
 
 class MediaCollector:
     def __init__(
-        self, cover_cache_dir: Path = COVER_CACHE_DIR, settings_path: Path | None = None,
+        self, cover_cache_dir: Path | None = None, settings_path: Path | None = None,
         *, client: httpx.AsyncClient | None = None, on_update: Callable[[], None] | None = None,
     ) -> None:
         self._settings_path = settings_path if settings_path is not None else SETTINGS_PATH
@@ -69,7 +77,7 @@ class MediaCollector:
         self._cover_bytes: OrderedDict[str, bytes] = OrderedDict()
         self._cover_ids: dict[tuple, str] = {}
         self._active_cover: tuple[str, tuple | None] = ('', None)
-        self._cover_cache_dir = cover_cache_dir
+        self._cover_cache_dir = COVER_CACHE_DIR if cover_cache_dir is None else cover_cache_dir
         self._hd_cover_jobs: dict[str, asyncio.Task[None]] = {}
         self._hd_cover_retry: dict[str, float] = {}
         self._thumbnail_job: asyncio.Task[None] | None = None
@@ -90,6 +98,9 @@ class MediaCollector:
         self._volume_endpoint = None
         self._volume_endpoint_id: str | None = None
         self._netease = NetEaseProbe()
+        self._mac_media = MacOSMediaBackend()
+        self._mac_netease_ids: OrderedDict[tuple, str] = OrderedDict()
+        self._mac_cover_retry: dict[tuple, float] = {}
         self.last_netease_song_id: str | None = None
         self._last_netease_playing: MediaState | None = None
         self._awaiting_netease_id: str | None = None
@@ -134,6 +145,7 @@ class MediaCollector:
         self._active_cover = ('', None)
         self._sticky_source = None
         self._sticky_playing_at = 0.0
+        self._mac_media.reset_sticky()
         return True
 
     async def close(self) -> None:
@@ -286,16 +298,147 @@ class MediaCollector:
 
     async def collect(self) -> MediaState:
         media = MediaState(preferred_source=self.preferred_source)
-        if sys.platform == 'win32' and not self._closed:
-            try:
-                media = await self._read_session()
-            except Exception:
-                self.last_netease_song_id = None
-                self._last_netease_playing = None
-                self._active_cover = ('', None)
+        if not self._closed:
+            if sys.platform == 'win32':
+                try:
+                    media = await self._read_session()
+                except Exception:
+                    self.last_netease_song_id = None
+                    self._last_netease_playing = None
+                    self._active_cover = ('', None)
+            elif sys.platform == 'darwin':
+                try:
+                    media = await self._read_macos_session()
+                except Exception:
+                    self.last_netease_song_id = None
+                    self._active_cover = ('', None)
         volume, muted = self._audio
         return media.model_copy(update={'volume': volume, 'is_muted': muted, 'audio_outputs': self.audio_outputs,
                                         'active_audio_output_id': self.active_audio_output_id})
+
+    async def _read_macos_session(self) -> MediaState:
+        preferred = self.preferred_source
+        if self._session_job is None:
+            async def _read_in_executor() -> MacMediaSnapshot:
+                return await asyncio.get_running_loop().run_in_executor(
+                    self._smtc_executor, self._mac_media.read_now_playing, preferred,
+                )
+
+            self._session_job = asyncio.create_task(_read_in_executor())
+        job = self._session_job
+        try:
+            snap: MacMediaSnapshot = await asyncio.wait_for(asyncio.shield(job), timeout=SMTC_TIMEOUT)
+        finally:
+            if job.done():
+                self._session_job = None
+        if preferred != self.preferred_source:
+            return await self._read_macos_session()
+
+        media = MediaState(
+            is_available=snap.is_available,
+            is_playing=snap.is_playing,
+            title=snap.title,
+            artist=snap.artist,
+            album=snap.album,
+            source_app=snap.source_app,
+            position_ms=snap.position_ms,
+            duration_ms=snap.duration_ms,
+            position_updated_at=snap.position_updated_at,
+            preferred_source=self.preferred_source,
+            available_sources=list(snap.available_sources),
+            can_like=False,
+            is_liked=False,
+        )
+        if not snap.is_available:
+            self.last_netease_song_id = None
+            self._active_cover = ('', None)
+            return media
+
+        thumbnail_key = (*self._thumbnail_identity(media), snap.track_id)
+        song_id = self._mac_netease_ids.get(thumbnail_key, '')
+        self.last_netease_song_id = song_id if (song_id and snap.source_app == 'com.netease.163music') else None
+        self._active_cover = (song_id, thumbnail_key)
+        cover = self.current_cover_url()
+        if cover is None:
+            self._schedule_macos_cover(thumbnail_key, snap)
+        return media.model_copy(update={'cover_data_url': cover})
+
+    def _schedule_macos_cover(self, key: tuple, snap: MacMediaSnapshot) -> None:
+        now = time.monotonic()
+        if self._closed or (self._thumbnail_job is not None and not self._thumbnail_job.done()):
+            return
+        if self._mac_cover_retry.get(key, 0.0) > now:
+            return
+        if self._thumbnail_for and self._thumbnail_for[0] == key and self._thumbnail_for[1] > now:
+            return
+        self._thumbnail_for = (key, now + 5.0)
+        self._thumbnail_job = asyncio.create_task(self._fetch_macos_cover(key, snap))
+
+    async def _download_image_bytes(self, url: str) -> bytes | None:
+        parts = urlsplit(url.strip())
+        host = (parts.hostname or '').casefold()
+        if parts.scheme not in {'http', 'https'} or not host or parts.username is not None or host in {'localhost', '127.0.0.1', '::1'}:
+            return None
+        if self._client is None:
+            self._client = httpx.AsyncClient(timeout=4)
+        data = bytearray()
+        async with asyncio.timeout(4.0):
+            async with self._client.stream('GET', url.strip()) as image:
+                image.raise_for_status()
+                async for chunk in image.aiter_bytes(chunk_size=64 * 1024):
+                    if len(data) + len(chunk) > MAX_HD_COVER_BYTES:
+                        raise ValueError('Cover image exceeds size limit')
+                    data.extend(chunk)
+        raw = bytes(data)
+        if raw and not raw.startswith(b'\xff\xd8\xff'):
+            raw = await asyncio.to_thread(self._to_jpeg, raw)
+        return raw if raw and raw.startswith(b'\xff\xd8\xff') else None
+
+    async def _fetch_macos_cover(self, key: tuple, snap: MacMediaSnapshot) -> None:
+        jpeg: bytes | None = None
+        try:
+            # 1. Apple Music embedded artwork (only when not NetEase)
+            if snap.source_app == 'com.apple.Music':
+                raw = await asyncio.to_thread(self._mac_media.read_music_artwork_bytes)
+                if raw:
+                    jpeg = raw if raw.startswith(b'\xff\xd8\xff') else await asyncio.to_thread(self._to_jpeg, raw)
+            # 2. Player-supplied artwork URL (e.g. Spotify)
+            elif snap.artwork_url and snap.source_app != 'com.netease.163music':
+                jpeg = await self._download_image_bytes(snap.artwork_url)
+
+            if jpeg and jpeg.startswith(b'\xff\xd8\xff'):
+                self._mac_cover_retry.pop(key, None)
+                self._remember_cover(('smtc', *key), jpeg)
+                self._notify_cover_update()
+                return
+
+            # 3. NetEase Cloud Music 800x800 HD cover enrichment fallback
+            if snap.title:
+                if self._client is None:
+                    self._client = httpx.AsyncClient(timeout=4)
+                song_id, cover_url = await search_netease_cover(
+                    self._client, snap.title, snap.artist, snap.album,
+                )
+                if song_id:
+                    self._mac_netease_ids[key] = song_id
+                    self._mac_netease_ids.move_to_end(key)
+                    if len(self._mac_netease_ids) > 128:
+                        self._mac_netease_ids.popitem(last=False)
+                    if self._active_cover[1] == key:
+                        if snap.source_app == 'com.netease.163music':
+                            self.last_netease_song_id = song_id
+                        self._active_cover = (song_id, key)
+                    if cover_url:
+                        url = await self._netease_cover(song_id, cover_url)
+                        if url:
+                            self._notify_cover_update()
+                        return
+        except Exception:
+            LOG.debug('macOS cover fetch failed for %s', snap.title, exc_info=True)
+
+        self._mac_cover_retry[key] = time.monotonic() + 30.0
+        if len(self._mac_cover_retry) > 128:
+            self._mac_cover_retry.pop(next(iter(self._mac_cover_retry)))
 
     async def _read_sources(self, preferred_source: str):
         return await asyncio.gather(self._read_smtc(preferred_source), asyncio.to_thread(self._netease.read),
@@ -661,7 +804,28 @@ class MediaCollector:
             return False
 
     async def _transport(self, method: str) -> bool:
-        if sys.platform != 'win32' or self._closed:
+        if self._closed:
+            return False
+        if sys.platform == 'darwin':
+            action_map = {
+                'try_toggle_play_pause_async': 'play_pause',
+                'try_skip_next_async': 'next',
+                'try_skip_previous_async': 'prev',
+            }
+            action = action_map.get(method)
+            if not action:
+                return False
+            async with self._transport_lock:
+                try:
+                    return await asyncio.wait_for(
+                        asyncio.get_running_loop().run_in_executor(
+                            self._smtc_executor, self._mac_media.send_command, action, self.preferred_source,
+                        ),
+                        timeout=SMTC_TIMEOUT,
+                    )
+                except Exception:
+                    return False
+        if sys.platform != 'win32':
             return False
         async with self._transport_lock:
             try:
@@ -793,7 +957,50 @@ class MediaCollector:
             LOG.debug('Could not refresh the default audio endpoint after switching', exc_info=True)
         return applied
 
+    def _audio_worker_macos(self, operation: str, value: int | str):
+        applied = False
+        audio = outputs = None
+        try:
+            if operation == 'switch':
+                applied = macos_audio.set_default_output(str(value))
+                audio = macos_audio.get_default_volume()
+            elif operation == 'volume':
+                applied = macos_audio.set_default_volume(int(value))
+                audio = macos_audio.get_default_volume()
+            elif operation == 'mute':
+                applied = macos_audio.toggle_mute()
+                audio = macos_audio.get_default_volume()
+            else:
+                audio = macos_audio.get_default_volume()
+                applied = True
+        except Exception:
+            LOG.debug('Could not perform macOS audio operation %s', operation, exc_info=True)
+        need_outputs = (
+            operation == 'switch'
+            or (operation == 'read' and (not self.audio_outputs or (time.monotonic() - self._outputs_enumerated_at) >= 10.0))
+        )
+        if need_outputs:
+            try:
+                raw_outputs = macos_audio.list_audio_outputs()
+                devices = [
+                    AudioOutputDevice(
+                        id=str(item['id']),
+                        name=str(item['name']),
+                        kind=item['kind'],
+                        is_default=bool(item.get('is_default')),
+                    )
+                    for item in raw_outputs
+                ]
+                active = next((device.id for device in devices if device.is_default), None)
+                outputs = (devices, active)
+                self._outputs_enumerated_at = time.monotonic()
+            except Exception:
+                LOG.debug('Could not enumerate macOS audio outputs', exc_info=True)
+        return applied, audio, outputs
+
     def _audio_worker(self, operation: str, value: int | str):
+        if sys.platform == 'darwin':
+            return self._audio_worker_macos(operation, value)
         applied = False
         audio = outputs = None
         try:
@@ -818,7 +1025,7 @@ class MediaCollector:
         return applied, audio, outputs
 
     async def _audio_op(self, operation: str, value: int | str = 0) -> bool:
-        if sys.platform != 'win32' or self._closed:
+        if sys.platform not in ('win32', 'darwin') or self._closed:
             return False
         async with self._audio_lock:
             if self._closed:

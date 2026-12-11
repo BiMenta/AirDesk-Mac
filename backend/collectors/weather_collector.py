@@ -9,9 +9,12 @@ from urllib.parse import quote
 
 import httpx
 
+from backend.app_paths import get_data_dir
 from backend.schemas import WeatherCondition, WeatherState
 
-DEFAULT_CACHE_PATH = Path(__file__).resolve().parent.parent / '.cache' / 'weather.json'
+_DEFAULT_CACHE_PATH = get_data_dir() / 'weather.json'
+DEFAULT_CACHE_PATH = _DEFAULT_CACHE_PATH
+CACHE_PATH = DEFAULT_CACHE_PATH
 TTL_SECONDS = 30 * 60
 REQUEST_TIMEOUT = 4.0
 
@@ -56,7 +59,14 @@ def _coords(lat: object, lon: object) -> tuple[float, float]:
 class WeatherCollector:
     def __init__(self, client: httpx.AsyncClient | None = None, cache_path: Path | None = None) -> None:
         self.client = client
-        self.cache_path = cache_path if cache_path is not None else DEFAULT_CACHE_PATH
+        if cache_path is not None:
+            self.cache_path = cache_path
+        elif DEFAULT_CACHE_PATH != _DEFAULT_CACHE_PATH:
+            self.cache_path = DEFAULT_CACHE_PATH
+        elif CACHE_PATH != _DEFAULT_CACHE_PATH:
+            self.cache_path = CACHE_PATH
+        else:
+            self.cache_path = DEFAULT_CACHE_PATH
 
     def _read_cache(self, now: int) -> WeatherState | None:
         try:

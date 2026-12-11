@@ -102,6 +102,8 @@ _liked_cache: tuple[Path, tuple[int, int], frozenset[str]] | None = None
 def load_liked_song_ids(webdb_path: Path | None = None) -> set[str]:
     """Read the largest locally cached, user-owned favorites playlist."""
     global _liked_cache
+    if webdb_path is None and sys.platform != 'win32':
+        return set()
     path = webdb_path or _cloudmusic_dir() / 'Library' / 'webdb.dat'
     cached = _liked_cache
     try:
@@ -157,6 +159,8 @@ def upcoming_track_metas(
     """Return IDs, display metadata and cover URLs in playingList order."""
     if not song_id or limit <= 0:
         return []
+    if webdata_dir is None and sys.platform != 'win32':
+        return []
     base = webdata_dir or _cloudmusic_dir() / 'webdata' / 'file'
     try:
         items = _json_object((base / 'playingList').read_text(encoding='utf-8-sig')).get('list')
@@ -180,7 +184,7 @@ def lookup_local_metadata(
 ) -> tuple[str, str, str, int, str]:
     """Read title, artist, album, duration and artwork from playingList / fmPlay."""
     metadata = ("", "", "", 0, "")
-    if not song_id:
+    if not song_id or (webdata_dir is None and sys.platform != "win32"):
         return metadata
     base = webdata_dir or (
         Path(os.environ.get("LOCALAPPDATA", "")) / "NetEase" / "CloudMusic" / "webdata" / "file"
@@ -279,14 +283,15 @@ def trigger_netease_like_hotkey() -> str:
         return 'failed'
 
 
-if sys.platform == "win32":
-    class _MODULEINFO(ctypes.Structure):
-        _fields_ = [
-            ("lpBaseOfDll", ctypes.c_void_p),
-            ("SizeOfImage", wintypes.DWORD),
-            ("EntryPoint", ctypes.c_void_p),
-        ]
+class _MODULEINFO(ctypes.Structure):
+    _fields_ = [
+        ("lpBaseOfDll", ctypes.c_void_p),
+        ("SizeOfImage", wintypes.DWORD),
+        ("EntryPoint", ctypes.c_void_p),
+    ]
 
+
+if sys.platform == "win32":
     _k32 = ctypes.windll.kernel32
     _psapi = ctypes.windll.psapi
     _k32.OpenProcess.argtypes = [wintypes.DWORD, wintypes.BOOL, wintypes.DWORD]
@@ -351,7 +356,7 @@ class NetEaseProbe:
 
     @staticmethod
     def _read_bytes(handle: int, addr: int, size: int) -> bytes | None:
-        if not handle or not addr or size <= 0:
+        if sys.platform != "win32" or not handle or not addr or size <= 0:
             return None
         buf = (ctypes.c_char * size)()
         read = ctypes.c_size_t(0)

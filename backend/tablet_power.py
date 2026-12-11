@@ -9,10 +9,11 @@ import tempfile
 from collections.abc import Awaitable, Callable
 from pathlib import Path
 
+from backend.app_paths import get_data_dir
 from backend.schemas import TabletEcoOptions
 from backend.usb_manager import TOOLS_DIR, UsbManager, locate_adb, parse_devices
 
-BACKUP_PATH = Path(__file__).resolve().parent / '.cache' / 'tablet_eco_backup.json'
+BACKUP_PATH = get_data_dir() / 'tablet_eco_backup.json'
 GLOBAL_OPTIONS = {
     'wifi_on': ('wifi', '已暂停 Wi-Fi'),
     'bluetooth_on': ('bluetooth', '已暂停蓝牙'),

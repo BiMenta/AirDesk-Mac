@@ -6,29 +6,83 @@ import logging
 import os
 import shutil
 import subprocess
+import sys
 import tempfile
 import zipfile
 from pathlib import Path
 
 import httpx
 
-TOOLS_DIR = Path(__file__).resolve().parent / 'tools'
-DEVICE_CONFIG_PATH = Path(__file__).resolve().parent / '.cache' / 'usb_device.json'
+from backend.app_paths import get_data_dir, get_tools_dir
+
+TOOLS_DIR = get_tools_dir()
+_DEFAULT_DEVICE_CONFIG_PATH = get_data_dir() / 'usb_device.json'
+DEVICE_CONFIG_PATH = _DEFAULT_DEVICE_CONFIG_PATH
+CACHE_FILE = DEVICE_CONFIG_PATH
 LOG = logging.getLogger(__name__)
-PLATFORM_TOOLS_URL = 'https://dl.google.com/android/repository/platform-tools-latest-windows.zip'
-ARCHIVE_NAME = 'platform-tools-latest-windows.zip'
+if sys.platform == 'darwin':
+    PLATFORM_TOOLS_URL = 'https://dl.google.com/android/repository/platform-tools-latest-darwin.zip'
+    ARCHIVE_NAME = 'platform-tools-latest-darwin.zip'
+elif sys.platform == 'win32':
+    PLATFORM_TOOLS_URL = 'https://dl.google.com/android/repository/platform-tools-latest-windows.zip'
+    ARCHIVE_NAME = 'platform-tools-latest-windows.zip'
+else:
+    PLATFORM_TOOLS_URL = 'https://dl.google.com/android/repository/platform-tools-latest-linux.zip'
+    ARCHIVE_NAME = 'platform-tools-latest-linux.zip'
 MAX_ARCHIVE_BYTES = 100 * 1024**2
 TABLET_APP_PACKAGE = 'com.airdesk.display'
 TABLET_APP_COMPONENT = f'{TABLET_APP_PACKAGE}/.MainActivity'
 TABLET_APK_PATH = Path(__file__).resolve().parents[1] / 'android-shell' / 'dist' / 'AirDesk.apk'
+_SUBPROCESS_KWARGS: dict[str, object] = (
+    {'creationflags': getattr(subprocess, 'CREATE_NO_WINDOW', 0)} if sys.platform == 'win32' else {}
+)
 
 
-def locate_adb(tools_dir: Path = TOOLS_DIR) -> Path | None:
-    bundled = tools_dir / 'platform-tools' / 'adb.exe'
+def _default_device_config_path() -> Path:
+    if DEVICE_CONFIG_PATH != _DEFAULT_DEVICE_CONFIG_PATH:
+        return DEVICE_CONFIG_PATH
+    if CACHE_FILE != _DEFAULT_DEVICE_CONFIG_PATH:
+        return CACHE_FILE
+    return DEVICE_CONFIG_PATH
+
+
+def locate_adb(tools_dir: Path | None = None) -> Path | None:
+    effective_tools = TOOLS_DIR if tools_dir is None else tools_dir
+    if sys.platform == 'win32':
+        bundled = effective_tools / 'platform-tools' / 'adb.exe'
+        if bundled.is_file():
+            return bundled.resolve()
+        if executable := shutil.which('adb.exe'):
+            return Path(executable).resolve()
+        return None
+
+    bundled = effective_tools / 'platform-tools' / 'adb'
+    if effective_tools != TOOLS_DIR and bundled.is_file():
+        return bundled.resolve()
+
+    if executable := shutil.which('adb'):
+        return Path(executable).resolve()
+
+    candidates: list[Path] = []
+    if sys.platform == 'darwin':
+        candidates.extend([
+            Path('/opt/homebrew/bin/adb'),
+            Path('/usr/local/bin/adb'),
+            Path.home() / 'Library' / 'Android' / 'sdk' / 'platform-tools' / 'adb',
+        ])
+    else:
+        candidates.extend([
+            Path('/usr/bin/adb'),
+            Path('/usr/local/bin/adb'),
+            Path.home() / 'Android' / 'Sdk' / 'platform-tools' / 'adb',
+        ])
+
+    for candidate in candidates:
+        if candidate.is_file() and os.access(candidate, os.X_OK):
+            return candidate.resolve()
+
     if bundled.is_file():
         return bundled.resolve()
-    if executable := shutil.which('adb.exe'):
-        return Path(executable).resolve()
     return None
 
 
@@ -48,11 +102,11 @@ def parse_devices(output: str) -> list[tuple[str, str | None]]:
 
 
 class UsbManager:
-    def __init__(self, port: int, tools_dir: Path = TOOLS_DIR, config_path: Path | None = None) -> None:
+    def __init__(self, port: int, tools_dir: Path | None = None, config_path: Path | None = None) -> None:
         self.port = port
-        self.tools_dir = tools_dir
+        self.tools_dir = TOOLS_DIR if tools_dir is None else tools_dir
         self.config_path = config_path if config_path is not None else (
-            DEVICE_CONFIG_PATH if tools_dir == TOOLS_DIR else tools_dir / 'usb_device.json'
+            _default_device_config_path() if self.tools_dir == TOOLS_DIR else self.tools_dir / 'usb_device.json'
         )
         self._check_lock = asyncio.Lock()
         self.last_serial: str | None = None
@@ -64,7 +118,7 @@ class UsbManager:
             try:
                 result = subprocess.run([str(executable), *args], capture_output=True, check=True,
                                         timeout=4, encoding='utf-8', errors='replace',
-                                        creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0))
+                                        **_SUBPROCESS_KWARGS)
                 return result.stdout
             except (OSError, subprocess.SubprocessError):
                 return None
@@ -152,22 +206,33 @@ def _install(tools_dir: Path) -> Path | None:
             with zipfile.ZipFile(archive) as source:
                 if sum(info.file_size for info in source.infolist()) > 3 * MAX_ARCHIVE_BYTES:
                     return None
-                # Only install the Windows adb binaries, never extract arbitrary ZIP paths.
-                for name in ('adb.exe', 'AdbWinApi.dll', 'AdbWinUsbApi.dll'):
+                if sys.platform == 'win32':
+                    # Only install the Windows adb binaries, never extract arbitrary ZIP paths.
+                    files = ('adb.exe', 'AdbWinApi.dll', 'AdbWinUsbApi.dll')
+                    move_order = ('AdbWinApi.dll', 'AdbWinUsbApi.dll', 'adb.exe')
+                    binary_name = 'adb.exe'
+                else:
+                    files = ('adb',)
+                    move_order = ('adb',)
+                    binary_name = 'adb'
+                for name in files:
                     with source.open('platform-tools/' + name) as data, (staging / name).open('wb') as file:
                         shutil.copyfileobj(data, file)
             target = tools_dir / 'platform-tools'
             target.mkdir(exist_ok=True)
-            for name in ('AdbWinApi.dll', 'AdbWinUsbApi.dll', 'adb.exe'):
-                (staging / name).replace(target / name)
-            return (target / 'adb.exe').resolve()
+            for name in move_order:
+                dst = target / name
+                (staging / name).replace(dst)
+                if sys.platform != 'win32' and name == binary_name:
+                    os.chmod(dst, 0o755)
+            return (target / binary_name).resolve()
     except (OSError, httpx.HTTPError, zipfile.BadZipFile, KeyError, RuntimeError):
         return None
 
 
-async def ensure_adb_installed(tools_dir: Path = TOOLS_DIR) -> Path | None:
-    """Find adb or download the official Windows package; never download implicitly on polling."""
-    return await asyncio.to_thread(_install, tools_dir)
+async def ensure_adb_installed(tools_dir: Path | None = None) -> Path | None:
+    """Find adb or download the official Platform-Tools package; never download implicitly on polling."""
+    return await asyncio.to_thread(_install, TOOLS_DIR if tools_dir is None else tools_dir)
 
 
 def _run_adb_sync(adb: Path, args: list[str], serial: str | None = None, timeout: float = 8) -> subprocess.CompletedProcess | None:
@@ -184,7 +249,7 @@ def _run_adb_sync(adb: Path, args: list[str], serial: str | None = None, timeout
             errors='replace',
             timeout=timeout,
             check=False,
-            creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0),
+            **_SUBPROCESS_KWARGS,
         )
     except (OSError, subprocess.SubprocessError):
         return None

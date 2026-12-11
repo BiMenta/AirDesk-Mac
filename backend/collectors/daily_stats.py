@@ -10,9 +10,12 @@ from pathlib import Path
 
 from pydantic import BaseModel, Field, ValidationError
 
+from backend.app_paths import get_data_dir
 from backend.schemas import AiStateEnvelope, DailySummary, DailyTopTrack, MediaState
 
-DAILY_STATS_PATH = Path(__file__).resolve().parents[1] / '.cache' / 'daily_stats.json'
+_DEFAULT_DAILY_STATS_PATH = get_data_dir() / 'daily_stats.json'
+DAILY_STATS_PATH = _DEFAULT_DAILY_STATS_PATH
+STATS_PATH = DAILY_STATS_PATH
 LOG = logging.getLogger(__name__)
 
 
@@ -33,7 +36,14 @@ def _local_date() -> str:
 
 class DailyStatsCollector:
     def __init__(self, path: Path | None = None, date_fn: Callable[[], str] | None = None) -> None:
-        self.path = DAILY_STATS_PATH if path is None else path
+        if path is not None:
+            self.path = path
+        elif DAILY_STATS_PATH != _DEFAULT_DAILY_STATS_PATH:
+            self.path = DAILY_STATS_PATH
+        elif STATS_PATH != _DEFAULT_DAILY_STATS_PATH:
+            self.path = STATS_PATH
+        else:
+            self.path = DAILY_STATS_PATH
         self._date_fn = _local_date if date_fn is None else date_fn
         self._dirty = False
         try:

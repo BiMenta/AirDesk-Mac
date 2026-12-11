@@ -20,6 +20,9 @@ def _resolve_sdk_dir() -> Path:
             candidate = Path(val)
             if candidate.is_dir():
                 return candidate
+    macos_sdk = Path.home() / 'Library' / 'Android' / 'sdk'
+    if macos_sdk.is_dir():
+        return macos_sdk
     return ROOT_DIR / 'backend' / 'tools' / 'android-sdk'
 
 
@@ -141,7 +144,7 @@ def _find_keytool() -> str:
     for line in ((res.stdout or '') + '\n' + (res.stderr or '')).splitlines():
         if 'java.home =' in line:
             java_home = Path(line.split('=', 1)[1].strip())
-            candidate = java_home / 'bin' / 'keytool.exe'
+            candidate = java_home / 'bin' / ('keytool.exe' if sys.platform == 'win32' else 'keytool')
             if candidate.is_file():
                 return str(candidate)
     return 'keytool'

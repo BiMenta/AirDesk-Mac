@@ -14,9 +14,10 @@ from weakref import WeakValueDictionary
 
 import httpx
 
+from backend.app_paths import get_data_dir
 from backend.schemas import LyricLine, LyricsStatus
 
-CACHE_DIR = Path(__file__).resolve().parents[1] / '.cache' / 'lyrics'
+CACHE_DIR = get_data_dir() / 'lyrics'
 LRCLIB = 'https://lrclib.net/api'
 NETEASE = 'https://music.163.com/api'
 STAMP = re.compile(r'\[(\d+):([0-5]\d)(?:[.:](\d{1,3}))?\]')
@@ -74,9 +75,9 @@ def _result(synced: object, plain: object = '', translation: object = '') -> Res
 
 
 class LyricsProvider:
-    def __init__(self, client: httpx.AsyncClient, cache_dir: Path = CACHE_DIR) -> None:
+    def __init__(self, client: httpx.AsyncClient, cache_dir: Path | None = None) -> None:
         self.client = client
-        self.cache_dir = cache_dir
+        self.cache_dir = CACHE_DIR if cache_dir is None else cache_dir
         self._cache: OrderedDict[str, tuple[float, Result]] = OrderedDict()
         self._locks: WeakValueDictionary[str, asyncio.Lock] = WeakValueDictionary()
 
