@@ -18,6 +18,11 @@ android-shell/.keystore/
 android-shell/build/
 android-shell/dist/*.idsig
 
+# macOS native Swift builds & .app/.dmg packaging outputs
+/dist/
+backend/native/macos/*/.build/
+backend/native/macos/*/.swiftpm/
+
 # Logs, environment, internal dev notes & OS metadata
 STATUS.md
 *.log

@@ -12,8 +12,12 @@ import threading
 import time
 import webbrowser
 from contextlib import contextmanager
-from ctypes import wintypes
 from pathlib import Path
+
+if sys.platform == 'win32':
+    from ctypes import wintypes
+else:
+    wintypes = None  # type: ignore[assignment]
 
 from PIL import Image, ImageDraw
 
@@ -39,6 +43,7 @@ def backend_source_snapshot(root: Path = ROOT) -> dict[str, int]:
                 if name.endswith('.py'):
                     yield Path(directory) / name
         yield root / 'scripts' / 'tray_airdesk.py'
+        yield root / 'scripts' / 'tray_macos.py'
 
     for path in source_paths():
         try:
@@ -187,7 +192,9 @@ def _run_tray(host: str, port: int, open_browser: bool, skip_adb: bool,
     _lan_mode = not is_loopback_host(host)
     lan_pin = get_or_create_lan_pin() if _lan_mode else None
     url = f'http://127.0.0.1:{port}'
-    app = create_app(port=port)
+    os.environ['AIRDESK_HOST'] = host
+    os.environ['AIRDESK_PORT'] = str(port)
+    app = create_app(port=port, host=host)
     server = uvicorn.Server(uvicorn.Config(app, host=host, port=port, log_config=None,
                                            timeout_graceful_shutdown=1))
     stopping = threading.Event()
@@ -410,6 +417,10 @@ def _run_tray(host: str, port: int, open_browser: bool, skip_adb: bool,
 
 
 def main() -> int:
+    if sys.platform == 'darwin':
+        from scripts.tray_macos import main as macos_main
+        return macos_main()
+
     parser = argparse.ArgumentParser(description='Run AirDesk in the Windows system tray')
     parser.add_argument('--port', type=int, default=os.getenv('AIRDESK_PORT', '18720'))
     parser.add_argument('--host', default=os.getenv('AIRDESK_HOST', '127.0.0.1'))
