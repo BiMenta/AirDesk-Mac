@@ -7,6 +7,7 @@ import json
 import os
 import sqlite3
 import struct
+import sys
 from contextlib import closing
 import time
 from datetime import datetime, timedelta, timezone
@@ -370,6 +371,7 @@ def test_claude_local_and_pushed_priority(tmp_path):
     asyncio.run(run())
 
 
+@pytest.mark.skipif(sys.platform != 'win32', reason='Windows-only nvidia-smi GPU query path')
 def test_gpu_cache_and_fallback(monkeypatch):
     commands = []
 
@@ -802,6 +804,7 @@ def test_weather_offline_ignores_missing_invalid_or_expired_cache(tmp_path, defa
     assert (cache.read_text(encoding='utf-8') if cache.exists() else None) == cached
 
 
+@pytest.mark.skipif(sys.platform != 'win32', reason='Windows-only WinRT SMTC media worker')
 def test_cover_route_and_live_netease_snapshots(client, monkeypatch, tmp_path):
     state = client.app.state.airdesk
     media = state.media
@@ -1155,6 +1158,7 @@ def _fake_smtc_session(source, playing=True, title='Track'):
     )
 
 
+@pytest.mark.skipif(sys.platform != 'win32', reason='Windows-only WinRT SMTC session selection')
 def test_preferred_source_lock_persistence_and_probe_fallback(monkeypatch, tmp_path):
     async def run():
         settings = tmp_path / 'settings.json'
@@ -1190,6 +1194,7 @@ def test_preferred_source_lock_persistence_and_probe_fallback(monkeypatch, tmp_p
     asyncio.run(run())
 
 
+@pytest.mark.skipif(sys.platform != 'win32', reason='Windows-only WinRT SMTC and NetEase probe integration')
 def test_netease_session_does_not_wait_for_hd_and_prefetches(monkeypatch, tmp_path):
     cover = 'https://p1.music.126.net/42.jpg?param=100y100'
     jpeg = b'\xff\xd8\xff\xd9'
@@ -1342,6 +1347,7 @@ def test_netease_like_hotkey_validates_input(monkeypatch):
         assert netease_probe.trigger_netease_like_hotkey() == 'invalid_hotkey'
 
 
+@pytest.mark.skipif(sys.platform != 'win32', reason='Windows-only WinRT SMTC and pycaw worker threads')
 def test_smtc_and_audio_use_independent_workers(monkeypatch, tmp_path):
     async def run():
         collector = MediaCollector(tmp_path)
@@ -1508,6 +1514,7 @@ def test_netease_buffering_deadline_cannot_rearm(monkeypatch):
     assert probe.read() is None and scanned == [True]
 
 
+@pytest.mark.skipif(sys.platform != 'win32', reason='Windows-only WinRT SMTC and NetEase buffering behavior')
 def test_media_holds_buffered_track_only_until_smtc_identity_changes(monkeypatch, tmp_path):
     async def run():
         collector = MediaCollector(tmp_path, tmp_path / 'settings.json')
@@ -1549,6 +1556,7 @@ def test_media_holds_buffered_track_only_until_smtc_identity_changes(monkeypatch
     asyncio.run(run())
 
 
+@pytest.mark.skipif(sys.platform != 'win32', reason='Windows-only WinRT SMTC thumbnail fallback')
 def test_media_only_falls_back_after_hd_failure(monkeypatch, tmp_path):
     async def run():
         collector = MediaCollector(tmp_path, tmp_path / 'settings.json')
@@ -2199,6 +2207,7 @@ def test_lan_pin_guard_and_websocket_origin(client, monkeypatch):
             assert 'media' in ws.receive_json()
 
 
+@pytest.mark.skipif(sys.platform != 'win32', reason='Windows-only pycaw/comtypes Core Audio endpoint switching')
 def test_native_audio_switch_refreshes_endpoint_on_worker(monkeypatch, tmp_path):
     import comtypes
     from pycaw.api.policyconfig import IPolicyConfig

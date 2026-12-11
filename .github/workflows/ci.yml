@@ -1,0 +1,103 @@
+name: CI
+
+on:
+  push:
+    branches:
+      - main
+      - 'feat/**'
+  pull_request:
+    branches:
+      - main
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  backend-tests:
+    name: Backend Tests (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, macos-latest]
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          cache: 'pip'
+          cache-dependency-path: backend/requirements*.txt
+
+      - name: Install dependencies
+        run: python -m pip install --upgrade pip && python -m pip install -r backend/requirements-dev.txt
+
+      - name: Run backend test suite
+        env:
+          AIRDESK_DISABLE_NATIVE_BRIDGE: '1'
+        run: python -m pytest backend/tests -v
+
+  frontend-build:
+    name: Frontend Typecheck & Build
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          version: 10
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+          cache: 'pnpm'
+          cache-dependency-path: frontend/pnpm-lock.yaml
+
+      - name: Install dependencies
+        run: pnpm --dir frontend install --frozen-lockfile
+
+      - name: Typecheck
+        run: pnpm --dir frontend typecheck
+
+      - name: Build production bundle
+        run: pnpm --dir frontend build
+
+  macos-swift:
+    name: macOS Native Swift & Xcode Validation
+    runs-on: macos-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Test & build AirDeskBridge
+        working-directory: backend/native/macos/AirDeskBridge
+        run: |
+          swift test
+          swift build -c release
+
+      - name: Test & build AirDeskMacApp
+        working-directory: backend/native/macos/AirDeskMacApp
+        run: |
+          swift test
+          swift build -c release
+
+      - name: Test AirDeskTunnelKit
+        working-directory: ipad-shell/AirDeskTunnelKit
+        run: swift test
+
+      - name: Lint iPadOS Xcode project & Info.plist
+        run: |
+          plutil -lint ipad-shell/AirDesk.xcodeproj/project.pbxproj
+          plutil -lint ipad-shell/AirDeskApp/Info.plist
+
+      - name: Smoke check macOS packager syntax
+        run: python3 -m py_compile scripts/build_macos_app.py
