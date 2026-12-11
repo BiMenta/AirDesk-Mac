@@ -12,8 +12,9 @@ const pct = (n: number | undefined): string => (n == null || !Number.isFinite(n)
 export default function SystemBadge({ system, hiddenByDock = false }: SystemBadgeProps) {
   const [expanded, setExpanded] = useState(true);
 
+  const isUnifiedGpu = Boolean(system.gpuAvailable && system.gpuUnifiedMemory);
   const vram =
-    system.vramUsedGb != null && system.vramTotalGb != null && system.vramTotalGb > 0
+    !isUnifiedGpu && system.vramUsedGb != null && system.vramTotalGb != null && system.vramTotalGb > 0
       ? `${system.vramUsedGb.toFixed(1)}/${Math.round(system.vramTotalGb)}G`
       : null;
 
@@ -55,14 +56,24 @@ export default function SystemBadge({ system, hiddenByDock = false }: SystemBadg
                 <span className="text-white/40">GPU </span>
                 {pct(system.gpuPercent)}
               </span>
-              {vram && (
+              {isUnifiedGpu ? (
                 <>
-                  <span className="ad-sys-vram text-white/25">·</span>
-                  <span className="ad-sys-vram">
-                    <span className="text-white/40">VRAM </span>
-                    {vram}
+                  <span className="text-white/25">·</span>
+                  <span>
+                    <span className="text-white/40">RAM </span>
+                    {pct(system.ramPercent)}
                   </span>
                 </>
+              ) : (
+                vram && (
+                  <>
+                    <span className="ad-sys-vram text-white/25">·</span>
+                    <span className="ad-sys-vram">
+                      <span className="text-white/40">VRAM </span>
+                      {vram}
+                    </span>
+                  </>
+                )
               )}
               {system.gpuTempC != null && (
                 <>

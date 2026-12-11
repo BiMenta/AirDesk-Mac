@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useAirDesk } from './hooks/useAirDesk';
+import { useAiNotifications } from './hooks/useAiNotifications';
 import { usePomodoro } from './hooks/usePomodoro';
 import FluidAmbient from './components/FluidAmbient';
 import DynamicIsland from './components/DynamicIsland';
@@ -11,10 +12,19 @@ import SystemBadge from './components/SystemBadge';
 import QuickBar from './components/QuickBar';
 
 const IS_STATIC_DEMO = import.meta.env.VITE_STATIC_DEMO === '1';
+const IPAD_SAFARI_HINT = '提示：iPad 建议点击 Safari 分享 →「添加到主屏幕」全屏常驻，并将系统自动锁定设为「永不」';
+const IPAD_HINT_DISMISSED_KEY = 'airdesk:ipadSafariHintDismissed';
 const LINGER_PLAYING_MS = 20000;
 const LINGER_EMPTY_MS = 10000;
 const FOCUS_EXCLUSION = 'button, input, a, select, textarea, [contenteditable], [data-cover-gesture], [role="dialog"]';
 const isBackground = (target: EventTarget) => target instanceof Element && !target.closest(FOCUS_EXCLUSION);
+const isNativeShell = (): boolean => {
+  try {
+    return typeof window !== 'undefined' && Boolean(window.AirDeskNative?.isNativeApp?.());
+  } catch {
+    return false;
+  }
+};
 
 /** Auto-mode resolver: stay in music view while playing, and renew linger whenever the track changes so skips never flash ClockView. */
 function useAutoMusic(isAvailable: boolean, isPlaying: boolean, trackKey: string): boolean {
@@ -41,9 +51,10 @@ function useAutoMusic(isAvailable: boolean, isPlaying: boolean, trackKey: string
   return playing || lingering;
 }
 
-function LanPinOverlay({ submitLanPin, error }: {
+function LanPinOverlay({ submitLanPin, error, showIpadSafariHint = false }: {
   submitLanPin: (pin: string) => Promise<boolean>;
   error: string | null;
+  showIpadSafariHint?: boolean;
 }) {
   const [pin, setPin] = useState('');
   const [submitting, setSubmitting] = useState(false);
@@ -63,7 +74,7 @@ function LanPinOverlay({ submitLanPin, error }: {
         }}
       >
         <label id="lan-pin-label" htmlFor="lan-pin" className="text-sm text-white/85">
-          输入电脑托盘中的 4 位局域网配对码
+          请查看电脑顶部菜单栏 / 托盘中的 4 位配对码
         </label>
         <input
           autoFocus
@@ -82,6 +93,11 @@ function LanPinOverlay({ submitLanPin, error }: {
         <button type="submit" disabled={submitting || pin.length !== 4} className="mt-4 w-full rounded-full bg-white/10 py-2 text-sm text-white/90 hover:bg-white/15 disabled:opacity-40">
           {submitting ? '正在验证…' : '连接'}
         </button>
+        {showIpadSafariHint && (
+          <p className="mt-4 border-t border-white/[0.08] pt-3 text-[11.5px] leading-relaxed text-white/45">
+            {IPAD_SAFARI_HINT}
+          </p>
+        )}
       </form>
     </div>
   );
@@ -115,7 +131,10 @@ export default function App() {
     lyricRhythm,
     setLyricRhythm,
     isFullscreen,
+    canFullscreen,
     toggleFullscreen,
+    isAppleMobile,
+    isStandalonePwa,
     sendCommand,
   } = useAirDesk();
   const reportFocus = useCallback((minutes: number) => sendCommand({ type: 'pomodoro_completed', minutes }), [sendCommand]);
@@ -124,6 +143,11 @@ export default function App() {
   useEffect(() => {
     if (new URLSearchParams(window.location.search).has('focusPreview')) setViewMode('focus');
   }, [setViewMode]);
+  const { aiAlertMode, setAiAlertMode } = useAiNotifications({
+    tasks: snapshot.ai.tasks,
+    hydrated,
+    connected,
+  });
   const [dailyOpen, setDailyOpen] = useState(false);
   const showDaily = dailyOpen && Boolean(snapshot.daily) && !pureFocus && !lanAuthRequired;
   const openDaily = () => setDailyOpen(true);
@@ -132,6 +156,14 @@ export default function App() {
     if (pureFocus || lanAuthRequired) setDailyOpen(false);
   }, [pureFocus, lanAuthRequired]);
   const [dockOpen, setDockOpen] = useState(false);
+  useEffect(() => {
+    const onNotificationTap = () => {
+      setDockOpen(false);
+      setDailyOpen(false);
+    };
+    window.addEventListener('airdesk:notification-tap', onNotificationTap);
+    return () => window.removeEventListener('airdesk:notification-tap', onNotificationTap);
+  }, []);
   const [offlineDebounced, setOfflineDebounced] = useState(false);
   const offlineLong = !connected && !lanAuthRequired && offlineDebounced;
   useEffect(() => {
@@ -144,6 +176,22 @@ export default function App() {
   }, [connected, lanAuthRequired]);
   const [focusToast, setFocusToast] = useState(false);
   const [showDemoHint, setShowDemoHint] = useState(IS_STATIC_DEMO);
+  const [ipadHintDismissed, setIpadHintDismissed] = useState(() => {
+    try {
+      return localStorage.getItem(IPAD_HINT_DISMISSED_KEY) === '1';
+    } catch {
+      return false;
+    }
+  });
+  const dismissIpadHint = useCallback(() => {
+    setIpadHintDismissed(true);
+    try {
+      localStorage.setItem(IPAD_HINT_DISMISSED_KEY, '1');
+    } catch {
+      // Storage is optional.
+    }
+  }, []);
+  const showIpadSafariHint = isAppleMobile && !isStandalonePwa && !isNativeShell();
   const touchStart = useRef<{ id: number; x: number; y: number } | null>(null);
   const lastTap = useRef<{ x: number; y: number; time: number } | null>(null);
 
@@ -173,8 +221,8 @@ export default function App() {
   const showMusic = !showFocus && (viewMode === 'music' || (viewMode === 'auto' && autoMusic && !offlineLong));
   const showClock = !showFocus && !showMusic;
   const vramTotal = system.vramTotalGb ?? 0;
-  const highLoad = (system.gpuTempC ?? 0) >= 72 || system.cpuPercent >= 80 ||
-    (vramTotal > 0 && (system.vramUsedGb ?? 0) / vramTotal >= 0.85);
+  const vramHighLoad = !system.gpuUnifiedMemory && vramTotal > 0 && (system.vramUsedGb ?? 0) / vramTotal >= 0.85;
+  const highLoad = (system.gpuTempC ?? 0) >= 72 || system.cpuPercent >= 80 || vramHighLoad;
   const showSystemBadge = !pureFocus && (systemBadgeMode === 'always' || (systemBadgeMode === 'auto' && highLoad));
   const active = ai.activeTask;
   const attention = active && active.needsAttention && active.status !== 'idle' ? active.status : null;
@@ -260,6 +308,7 @@ export default function App() {
             setLyricOffsetMs={setLyricOffsetMs}
             lyricRhythm={lyricRhythm}
             setLyricRhythm={setLyricRhythm}
+            hostPlatform={meta.hostPlatform}
             sendCommand={sendCommand}
           />
         </section>
@@ -283,6 +332,7 @@ export default function App() {
               connected={connected}
               pomodoro={pomodoro}
               suppressStandalonePomo={showFocus && pomodoro.status !== 'finished'}
+              aiAlertMode={aiAlertMode}
               sendCommand={sendCommand}
             />
           </div>
@@ -294,6 +344,7 @@ export default function App() {
           dimLevel={dimLevel}
           setDimLevel={setDimLevel}
           isFullscreen={isFullscreen}
+          canFullscreen={canFullscreen}
           toggleFullscreen={toggleFullscreen}
           connected={connected}
           usbConnected={meta.usbConnected}
@@ -310,6 +361,8 @@ export default function App() {
           setAutoNightDim={setAutoNightDim}
           systemBadgeMode={systemBadgeMode}
           setSystemBadgeMode={setSystemBadgeMode}
+          aiAlertMode={aiAlertMode}
+          setAiAlertMode={setAiAlertMode}
           daily={snapshot.daily}
           onOpenDaily={openDaily}
           sendCommand={sendCommand}
@@ -330,6 +383,21 @@ export default function App() {
           </div>
         )}
 
+        {!IS_STATIC_DEMO && showIpadSafariHint && !ipadHintDismissed && !pureFocus && !dockOpen && !lanAuthRequired && (
+          <div className="pointer-events-none fixed bottom-16 left-5 z-30 flex max-w-[calc(100vw-2.5rem)] items-center gap-2 rounded-full border border-white/12 bg-[#0b0d13]/85 px-3.5 py-1.5 text-[11px] text-white/75 shadow-lg backdrop-blur-md">
+            <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-[#7dd3fc]" />
+            <span>{IPAD_SAFARI_HINT}</span>
+            <button
+              type="button"
+              aria-label="关闭提示"
+              onClick={dismissIpadHint}
+              className="pointer-events-auto ml-1 shrink-0 text-white/45 transition hover:text-white"
+            >
+              ×
+            </button>
+          </div>
+        )}
+
         {showSystemBadge && <SystemBadge system={system} hiddenByDock={dockOpen} />}
 
         {pureFocus && focusToast && (
@@ -342,7 +410,9 @@ export default function App() {
 
       </div>
       {showDaily && snapshot.daily && <DailyFootprintCard daily={snapshot.daily} onClose={closeDaily} />}
-      {lanAuthRequired && <LanPinOverlay submitLanPin={submitLanPin} error={lanAuthError} />}
+      {lanAuthRequired && (
+        <LanPinOverlay submitLanPin={submitLanPin} error={lanAuthError} showIpadSafariHint={showIpadSafariHint} />
+      )}
 
       {/* Night-dim veil */}
       <div

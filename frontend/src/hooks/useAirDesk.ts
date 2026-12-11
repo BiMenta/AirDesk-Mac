@@ -71,8 +71,68 @@ function inNightWindow() {
 export type SystemBadgeMode = 'always' | 'auto' | 'hidden';
 
 const LAN_PIN_KEY = 'airdesk.lanPin';
-const LAN_PIN_ERROR = '配对码不正确，请核对电脑托盘菜单';
+const LAN_PIN_ERROR = '配对码不正确，请核对电脑菜单栏 / 托盘中的配对码';
 const SYSTEM_BADGE_MODE_KEY = 'airdesk.systemBadgeMode';
+
+type FullscreenDocument = Document & {
+  webkitFullscreenElement?: Element | null;
+  webkitFullscreenEnabled?: boolean;
+  webkitExitFullscreen?: () => Promise<void> | void;
+};
+
+type FullscreenElement = HTMLElement & {
+  webkitRequestFullscreen?: () => Promise<void> | void;
+};
+
+function readUrlPin(): string {
+  try {
+    return new URLSearchParams(window.location.search).get('pin')?.trim() ?? '';
+  } catch {
+    return '';
+  }
+}
+
+function stripUrlPin(): void {
+  try {
+    const params = new URLSearchParams(window.location.search);
+    if (!params.has('pin')) return;
+    params.delete('pin');
+    const nextSearch = params.toString();
+    const nextUrl = `${window.location.pathname}${nextSearch ? `?${nextSearch}` : ''}${window.location.hash}`;
+    window.history.replaceState(window.history.state, '', nextUrl);
+  } catch {
+    // History API is optional in restricted environments.
+  }
+}
+
+function detectAppleMobile(): boolean {
+  if (typeof navigator === 'undefined') return false;
+  const ua = navigator.userAgent || '';
+  if (/iPad|iPhone|iPod/i.test(ua)) return true;
+  // iPadOS 13+ Safari identifies as Macintosh with multi-touch support.
+  return navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1;
+}
+
+function detectStandalonePwa(): boolean {
+  if (typeof window === 'undefined') return false;
+  const nav = navigator as Navigator & { standalone?: boolean };
+  return nav.standalone === true || Boolean(window.matchMedia?.('(display-mode: standalone)').matches);
+}
+
+function getFullscreenElement(): Element | null {
+  if (typeof document === 'undefined') return null;
+  const doc = document as FullscreenDocument;
+  return doc.fullscreenElement ?? doc.webkitFullscreenElement ?? null;
+}
+
+function detectCanFullscreen(isStandalonePwa: boolean): boolean {
+  if (isStandalonePwa || typeof document === 'undefined') return false;
+  const doc = document as FullscreenDocument;
+  const el = document.documentElement as FullscreenElement;
+  const standardSupported = doc.fullscreenEnabled !== false && typeof el.requestFullscreen === 'function';
+  const webkitSupported = doc.webkitFullscreenEnabled !== false && typeof el.webkitRequestFullscreen === 'function';
+  return standardSupported || webkitSupported;
+}
 
 function readSystemBadgeMode(): SystemBadgeMode {
   try {
@@ -119,7 +179,10 @@ export interface UseAirDeskResult {
   lyricRhythm: boolean;
   setLyricRhythm: (enabled: boolean) => void;
   isFullscreen: boolean;
+  canFullscreen: boolean;
   toggleFullscreen: () => void;
+  isAppleMobile: boolean;
+  isStandalonePwa: boolean;
   wakeLockActive: boolean;
   sendCommand: (cmd: AirDeskCommand) => void;
 }
@@ -142,11 +205,19 @@ export function useAirDesk(): UseAirDeskResult {
   const [livePositionMs, setLivePositionMs] = useState(() =>
     staticEngineRef.current ? snapshot.media.positionMs : 0,
   );
+  const initialUrlPinRef = useRef<string | null>(null);
+  if (initialUrlPinRef.current === null) {
+    initialUrlPinRef.current = IS_STATIC_DEMO ? '' : readUrlPin();
+  }
+  const [urlPinPending, setUrlPinPending] = useState(() => Boolean(initialUrlPinRef.current));
   const [lanPin, setLanPin] = useState(() => {
     try { return localStorage.getItem(LAN_PIN_KEY) ?? ''; } catch { return ''; }
   });
   const [lanAuthRequired, setLanAuthRequired] = useState(false);
   const [lanAuthError, setLanAuthError] = useState<string | null>(null);
+  const [isAppleMobile] = useState(detectAppleMobile);
+  const [isStandalonePwa, setIsStandalonePwa] = useState(detectStandalonePwa);
+  const canFullscreen = detectCanFullscreen(isStandalonePwa);
 
   const [viewMode, setViewModeState] = useState<ViewMode>(() =>
     loadStored<ViewMode>('airdesk:viewMode', 'auto')
@@ -181,7 +252,7 @@ export function useAirDesk(): UseAirDeskResult {
     loadStored<boolean>('airdesk:lyricRhythm', true)
   );
   const [isFullscreen, setIsFullscreen] = useState<boolean>(
-    () => Boolean(document.fullscreenElement)
+    () => Boolean(getFullscreenElement())
   );
   const [wakeLockActive, setWakeLockActive] = useState(false);
 
@@ -230,6 +301,44 @@ export function useAirDesk(): UseAirDeskResult {
     return false;
   }, []);
 
+  // One-scan QR PIN auto-pairing: validate ?pin=... once and immediately strip it from the URL.
+  useEffect(() => {
+    if (IS_STATIC_DEMO) {
+      setUrlPinPending(false);
+      return;
+    }
+    stripUrlPin();
+    const urlPin = initialUrlPinRef.current;
+    if (!urlPin) {
+      setUrlPinPending(false);
+      return;
+    }
+    let cancelled = false;
+    void submitLanPin(urlPin).then((ok) => {
+      if (cancelled) return;
+      if (!ok) {
+        setLanAuthRequired(true);
+      }
+      setUrlPinPending(false);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [submitLanPin]);
+
+  useEffect(() => {
+    if (typeof window === 'undefined' || !window.matchMedia) return;
+    const mql = window.matchMedia('(display-mode: standalone)');
+    const onChange = () => setIsStandalonePwa(detectStandalonePwa());
+    onChange();
+    if (typeof mql.addEventListener === 'function') {
+      mql.addEventListener('change', onChange);
+      return () => mql.removeEventListener('change', onChange);
+    }
+    mql.addListener?.(onChange);
+    return () => mql.removeListener?.(onChange);
+  }, []);
+
   const setShowTranslation = useCallback((show: boolean) => {
     setShowTranslationState(show);
     try {
@@ -260,7 +369,7 @@ export function useAirDesk(): UseAirDeskResult {
 
   // HTTP bootstrap also detects PIN rejection when a browser reports a refused WS upgrade as 1006.
   useEffect(() => {
-    if (lanAuthRequired) return;
+    if (lanAuthRequired || urlPinPending) return;
     let stopped = false;
     let attempt = 0;
     let reconnectTimer: number | undefined;
@@ -437,7 +546,7 @@ export function useAirDesk(): UseAirDeskResult {
       document.removeEventListener('visibilitychange', onVisibilityChange);
       stop();
     };
-  }, [lanPin, lanAuthRequired]);
+  }, [lanPin, lanAuthRequired, urlPinPending]);
 
   const ecoMode = Boolean(snapshot.meta.tabletEcoMode);
   useEffect(() => {
@@ -477,7 +586,7 @@ export function useAirDesk(): UseAirDeskResult {
     return () => window.cancelAnimationFrame(rafId);
   }, [connected, ecoMode, snapshot.media.isPlaying]);
 
-  // Screen Wake Lock to prevent Huawei tablet from sleeping while docked
+  // Screen Wake Lock to prevent tablet from sleeping while docked
   useEffect(() => {
     let sentinel: WakeLockSentinel | null = null;
     let disposed = false;
@@ -512,18 +621,35 @@ export function useAirDesk(): UseAirDeskResult {
 
   // Fullscreen listener
   useEffect(() => {
-    const onFs = () => setIsFullscreen(Boolean(document.fullscreenElement));
+    const onFs = () => setIsFullscreen(Boolean(getFullscreenElement()));
     document.addEventListener('fullscreenchange', onFs);
-    return () => document.removeEventListener('fullscreenchange', onFs);
+    document.addEventListener('webkitfullscreenchange', onFs);
+    return () => {
+      document.removeEventListener('fullscreenchange', onFs);
+      document.removeEventListener('webkitfullscreenchange', onFs);
+    };
   }, []);
 
   const toggleFullscreen = useCallback(() => {
-    if (!document.fullscreenElement) {
-      void document.documentElement.requestFullscreen?.().catch(() => {});
-    } else {
-      void document.exitFullscreen?.().catch(() => {});
+    if (!canFullscreen) return;
+    const doc = document as FullscreenDocument;
+    const el = document.documentElement as FullscreenElement;
+    try {
+      if (!getFullscreenElement()) {
+        if (typeof el.requestFullscreen === 'function') {
+          void Promise.resolve(el.requestFullscreen()).catch(() => {});
+        } else if (typeof el.webkitRequestFullscreen === 'function') {
+          void Promise.resolve(el.webkitRequestFullscreen()).catch(() => {});
+        }
+      } else if (typeof doc.exitFullscreen === 'function') {
+        void Promise.resolve(doc.exitFullscreen()).catch(() => {});
+      } else if (typeof doc.webkitExitFullscreen === 'function') {
+        void Promise.resolve(doc.webkitExitFullscreen()).catch(() => {});
+      }
+    } catch {
+      // Gracefully ignore unsupported fullscreen calls (e.g. iPadOS Safari restrictions).
     }
-  }, []);
+  }, [canFullscreen]);
 
   const applyStaticCommand = useCallback((cmd: AirDeskCommand): boolean => {
     const engine = staticEngineRef.current;
@@ -559,14 +685,14 @@ export function useAirDesk(): UseAirDeskResult {
       applyStaticCommand(cmd);
       return;
     }
-    if (lanAuthRequired) return;
+    if (lanAuthRequired || urlPinPending) return;
     const ws = wsRef.current;
     if (ws && ws.readyState === WebSocket.OPEN) {
       ws.send(JSON.stringify(cmd));
       return;
     }
     void postControl(cmd).catch(() => {});
-  }, [applyStaticCommand, lanAuthRequired, postControl]);
+  }, [applyStaticCommand, lanAuthRequired, postControl, urlPinPending]);
 
   return {
     snapshot,
@@ -595,7 +721,10 @@ export function useAirDesk(): UseAirDeskResult {
     lyricRhythm,
     setLyricRhythm,
     isFullscreen,
+    canFullscreen,
     toggleFullscreen,
+    isAppleMobile,
+    isStandalonePwa,
     wakeLockActive,
     sendCommand,
   };

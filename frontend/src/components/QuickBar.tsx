@@ -1,18 +1,23 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { PointerEvent } from 'react';
-import { ChevronDown, ChevronUp, Clock3, EyeOff, FlaskConical, Leaf, Maximize2, Minimize2, Moon, Music2, Pause, Play, RotateCcw, Sparkles, Timer, Usb, Wand2 } from 'lucide-react';
+import { Bell, BellOff, ChevronDown, ChevronUp, Clock3, EyeOff, FlaskConical, Leaf, Maximize2, Minimize2, Moon, Music2, Pause, Play, RotateCcw, Sparkles, Timer, Usb, Wand2 } from 'lucide-react';
 import { hasDailyActivity } from './DailyFootprintCard';
 import type { AirDeskCommand, DailySummary, TabletEcoOptions, ViewMode } from '../types/airdesk';
 import type { SystemBadgeMode } from '../hooks/useAirDesk';
+import type { AiAlertMode } from '../hooks/useAiNotifications';
 import type { UsePomodoroResult } from '../hooks/usePomodoro';
 
 type DemoPreset = 'idle' | 'music' | 'ai_working' | 'ai_waiting' | 'ai_done';
-type OrientationMode = 'auto' | 'landscape' | 'portrait';
+export type OrientationMode = 'auto' | 'landscape' | 'portrait';
 
-interface AirDeskNativeBridge {
+export interface AirDeskNativeBridge {
   isNativeApp?: () => boolean;
   getOrientation?: () => string;
   setOrientation?: (mode: OrientationMode) => void;
+  getTransportMode?: () => string;
+  notifyAgent?: (payloadJson: string) => void;
+  requestNotificationPermission?: () => void;
+  getNotificationStatus?: () => string; // 'authorized' | 'denied' | 'notDetermined' | 'unsupported'
 }
 
 declare global {
@@ -43,6 +48,7 @@ interface QuickBarProps {
   dimLevel: number;
   setDimLevel: (level: number) => void;
   isFullscreen: boolean;
+  canFullscreen?: boolean;
   toggleFullscreen: () => void;
   connected: boolean;
   usbConnected: boolean;
@@ -59,6 +65,8 @@ interface QuickBarProps {
   setAutoNightDim: (enabled: boolean) => void;
   systemBadgeMode: SystemBadgeMode;
   setSystemBadgeMode: (mode: SystemBadgeMode) => void;
+  aiAlertMode: AiAlertMode;
+  setAiAlertMode: (mode: AiAlertMode) => void;
   sendCommand: (cmd: AirDeskCommand) => void;
   daily?: DailySummary | null;
   onOpenDaily?: () => void;
@@ -90,6 +98,12 @@ const SYSTEM_BADGE_OPTIONS = {
   hidden: { label: '隐藏', next: 'always' },
 } as const;
 
+const AI_ALERT_OPTIONS: Record<AiAlertMode, { label: string; next: AiAlertMode }> = {
+  notify: { label: '系统通知', next: 'both' },
+  both: { label: '通知 + 灵动岛', next: 'island' },
+  island: { label: '仅灵动岛', next: 'notify' },
+};
+
 const VIEW_OPTIONS: { mode: ViewMode; label: string; Icon: typeof Clock3 }[] = [
   { mode: 'auto', label: '自动', Icon: Wand2 },
   { mode: 'clock', label: '时钟', Icon: Clock3 },
@@ -112,6 +126,7 @@ export default function QuickBar({
   dimLevel,
   setDimLevel,
   isFullscreen,
+  canFullscreen = true,
   toggleFullscreen,
   connected,
   usbConnected,
@@ -128,6 +143,8 @@ export default function QuickBar({
   setAutoNightDim,
   systemBadgeMode,
   setSystemBadgeMode,
+  aiAlertMode,
+  setAiAlertMode,
   sendCommand,
   daily,
   onOpenDaily,
@@ -231,6 +248,7 @@ export default function QuickBar({
   const activeIndex = VIEW_OPTIONS.findIndex((o) => o.mode === viewMode);
   const dimPct = Math.round(dimLevel * 100);
   const badgeOption = SYSTEM_BADGE_OPTIONS[systemBadgeMode];
+  const aiAlertOption = AI_ALERT_OPTIONS[aiAlertMode];
 
   const iconBtn = (active: boolean) =>
     `flex h-11 w-11 items-center justify-center rounded-full transition-all duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] active:scale-90 ${
@@ -426,6 +444,31 @@ export default function QuickBar({
                   {badgeOption.label}
                 </span>
               </button>
+              <button
+                type="button"
+                aria-label={`Agent 提醒：${aiAlertOption.label}`}
+                onClick={() => setAiAlertMode(aiAlertOption.next)}
+                className="mt-2.5 flex w-full items-center justify-between gap-2 border-t border-white/[0.08] pt-2.5 text-left text-[11px] text-white/75 hover:text-white"
+              >
+                <span className="flex items-center gap-1.5">
+                  {aiAlertMode === 'island' ? (
+                    <BellOff aria-hidden className="h-3.5 w-3.5 text-white/45" strokeWidth={1.8} />
+                  ) : (
+                    <Bell aria-hidden className="h-3.5 w-3.5 text-emerald-300/85" strokeWidth={1.8} />
+                  )}
+                  <span>Agent 提醒</span>
+                </span>
+                <span
+                  aria-live="polite"
+                  className={`rounded-full px-2 py-0.5 transition-colors ${
+                    aiAlertMode === 'island'
+                      ? 'bg-white/[0.08] text-white/55'
+                      : 'bg-emerald-400/15 text-emerald-200'
+                  }`}
+                >
+                  {aiAlertOption.label}
+                </span>
+              </button>
               {onOpenDaily && (
                 <button
                   type="button"
@@ -589,18 +632,20 @@ export default function QuickBar({
             >
               <Leaf className="h-[17px] w-[17px]" strokeWidth={1.7} />
             </button>
-            <button
-              type="button"
-              aria-label={isFullscreen ? '退出全屏' : '全屏'}
-              onClick={toggleFullscreen}
-              className={iconBtn(false)}
-            >
-              {isFullscreen ? (
-                <Minimize2 className="h-[16px] w-[16px]" strokeWidth={1.7} />
-              ) : (
-                <Maximize2 className="h-[16px] w-[16px]" strokeWidth={1.7} />
-              )}
-            </button>
+            {canFullscreen && (
+              <button
+                type="button"
+                aria-label={isFullscreen ? '退出全屏' : '全屏'}
+                onClick={toggleFullscreen}
+                className={iconBtn(false)}
+              >
+                {isFullscreen ? (
+                  <Minimize2 className="h-[16px] w-[16px]" strokeWidth={1.7} />
+                ) : (
+                  <Maximize2 className="h-[16px] w-[16px]" strokeWidth={1.7} />
+                )}
+              </button>
+            )}
             <button
               type="button"
               aria-label="演示"

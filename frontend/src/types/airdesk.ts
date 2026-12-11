@@ -88,6 +88,7 @@ export interface SystemMetrics {
   ramUsedGb: number;
   ramTotalGb: number;
   gpuAvailable: boolean;
+  gpuUnifiedMemory?: boolean;
   gpuName?: string;
   gpuPercent?: number;
   vramUsedGb?: number;
@@ -125,6 +126,7 @@ export interface ConnectionMeta {
   tabletEcoSummary?: string[];
   tabletEcoOptions?: TabletEcoOptions;
   buildId?: string;
+  hostPlatform?: string;
 }
 
 export interface DailyTopTrack {

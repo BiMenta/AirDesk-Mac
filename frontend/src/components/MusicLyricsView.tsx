@@ -45,23 +45,41 @@ interface MusicLyricsViewProps {
   setLyricOffsetMs: (ms: number) => void;
   lyricRhythm: boolean;
   setLyricRhythm: (enabled: boolean) => void;
+  hostPlatform?: string;
   sendCommand: (cmd: AirDeskCommand) => void;
 }
 
 const WEEKDAYS = ['周日', '周一', '周二', '周三', '周四', '周五', '周六'];
 
 function friendlySourceName(raw: string): string {
-  const lower = raw.toLowerCase();
-  if (!raw || lower === 'auto') return '自动跟随';
-  if (lower.includes('cloudmusic')) return '网易云音乐';
-  if (lower.includes('qqmusic')) return 'QQ 音乐';
+  const trimmed = raw.trim();
+  const lower = trimmed.toLowerCase();
+  if (!trimmed || lower === 'auto') return '自动跟随';
+  const stripped = lower.replace(/\.(exe|app)$/i, '');
+  if (lower.includes('cloudmusic') || lower.includes('com.netease.163music') || lower.includes('neteasemusic')) {
+    return '网易云音乐';
+  }
+  if (lower.includes('qqmusic') || lower.includes('com.tencent.qqmusicmac')) return 'QQ 音乐';
   if (lower.includes('kugou')) return '酷狗音乐';
-  if (lower.includes('spotify')) return 'Spotify';
-  if (lower.includes('applemusic')) return 'Apple Music';
-  if (lower.includes('msedge')) return 'Edge';
-  if (lower.includes('chrome')) return 'Chrome';
-  if (lower.includes('firefox')) return 'Firefox';
-  return raw.replace(/\.exe$/i, '').slice(0, 16);
+  if (lower.includes('spotify') || lower.includes('com.spotify.client')) return 'Spotify';
+  if (lower.includes('applemusic') || lower.includes('com.apple.music') || stripped === 'music') {
+    return 'Apple Music';
+  }
+  if (lower.includes('com.apple.safari') || lower.includes('safari')) return 'Safari';
+  if (
+    lower.includes('msedge') ||
+    lower.includes('com.microsoft.edgemac') ||
+    stripped === 'microsoft edge' ||
+    stripped === 'edge'
+  ) {
+    return 'Edge';
+  }
+  if (lower.includes('chrome') || lower.includes('com.google.chrome')) return 'Chrome';
+  if (lower.includes('company.thebrowser.browser') || stripped === 'arc') return 'Arc';
+  if (lower.includes('firefox') || lower.includes('org.mozilla.firefox')) return 'Firefox';
+  if (lower.includes('com.colliderli.iina') || stripped === 'iina') return 'IINA';
+  if (lower.includes('org.videolan.vlc') || stripped === 'vlc') return 'VLC';
+  return trimmed.replace(/\.(exe|app)$/i, '').slice(0, 16);
 }
 
 function fmt(ms: number): string {
@@ -750,8 +768,10 @@ export default function MusicLyricsView({
   setLyricOffsetMs,
   lyricRhythm,
   setLyricRhythm,
+  hostPlatform,
   sendCommand,
 }: MusicLyricsViewProps) {
+  const isMacHost = hostPlatform === 'darwin';
   const [sourceMenuOpen, setSourceMenuOpen] = useState(false);
   const [lyricToolsOpen, setLyricToolsOpen] = useState(false);
   const [heartPop, setHeartPop] = useState(0);
@@ -795,7 +815,11 @@ export default function MusicLyricsView({
       if (data.status === 'hotkey_not_registered') {
         showLikeToast('请在网易云 设置 → 快捷键 启用「全局快捷键」');
       } else if (data.status === 'access_denied') {
-        showLikeToast('请双击 start_airdesk.bat 在正常桌面权限下运行');
+        showLikeToast(
+          isMacHost
+            ? '请在 Mac 顶部菜单栏确认 AirDesk 正常运行，并在系统设置检查自动化/辅助功能权限'
+            : '请双击 start_airdesk.bat 在正常桌面权限下运行',
+        );
       } else if (data.ok || data.status === 'sent') {
         showLikeToast(media.isLiked ? '已取消红心' : '已发送到网易云红心');
       } else {
@@ -806,7 +830,7 @@ export default function MusicLyricsView({
     } finally {
       window.setTimeout(() => setLikeBusy(false), 500);
     }
-  }, [likeBusy, media.isLiked, postControl, showLikeToast]);
+  }, [isMacHost, likeBusy, media.isLiked, postControl, showLikeToast]);
 
   const duration = Math.max(0, media.durationMs);
   const pos = Math.min(livePositionMs, duration || livePositionMs);
@@ -817,14 +841,14 @@ export default function MusicLyricsView({
   const isLocked = preferredSource !== 'auto';
   const sourceLabel = friendlySourceName(media.sourceApp || preferredSource);
   const sourceOptions = useMemo(() => {
-    const set = new Set<string>(['cloudmusic.exe']);
+    const set = new Set<string>(isMacHost ? [] : ['cloudmusic.exe']);
     for (const s of media.availableSources ?? []) {
       if (s) set.add(s);
     }
     if (media.sourceApp) set.add(media.sourceApp);
     if (preferredSource !== 'auto') set.add(preferredSource);
     return ['auto', ...Array.from(set)];
-  }, [media.availableSources, media.sourceApp, preferredSource]);
+  }, [isMacHost, media.availableSources, media.sourceApp, preferredSource]);
 
   const hasTranslation = useMemo(() => media.lyrics.some((l) => Boolean(l.translation)), [media.lyrics]);
   const showLyricTools = media.lyrics.length > 0 && (media.lyricsStatus === 'synced' || hasTranslation);
@@ -1047,7 +1071,13 @@ export default function MusicLyricsView({
                     <button
                       type="button"
                       aria-label={media.isLiked ? '取消红心收藏' : '收藏到我喜欢的音乐'}
-                      title={media.isLiked ? '已收藏到我喜欢的音乐' : '收藏到我喜欢的音乐 (Ctrl+Alt+L)'}
+                      title={
+                        media.isLiked
+                          ? '已收藏到我喜欢的音乐'
+                          : isMacHost
+                            ? '收藏到我喜欢的音乐'
+                            : '收藏到我喜欢的音乐 (Ctrl+Alt+L)'
+                      }
                       onPointerDown={(e) => {
                         e.preventDefault();
                         void handleLikeToggle();

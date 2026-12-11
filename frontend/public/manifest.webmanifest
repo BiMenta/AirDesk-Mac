@@ -1,7 +1,7 @@
 {
   "name": "AirDesk",
   "short_name": "AirDesk",
-  "description": "Serene USB companion display for MatePad Air",
+  "description": "Serene companion display for tablets and iPad",
   "start_url": "/",
   "display": "fullscreen",
   "orientation": "landscape",
@@ -13,6 +13,12 @@
       "sizes": "any",
       "type": "image/svg+xml",
       "purpose": "any maskable"
+    },
+    {
+      "src": "/apple-touch-icon.png",
+      "sizes": "180x180",
+      "type": "image/png",
+      "purpose": "any"
     }
   ]
 }

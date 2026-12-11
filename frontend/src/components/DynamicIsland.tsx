@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Check, ChevronDown, CircleAlert, Hand, Pause, Play, RotateCcw, Sparkles, Timer, X } from 'lucide-react';
 import type { AirDeskCommand, AiActivityItem, AiPhase, AiProvider, AiTaskState, AiTaskStatus } from '../types/airdesk';
+import type { AiAlertMode } from '../hooks/useAiNotifications';
 import type { UsePomodoroResult } from '../hooks/usePomodoro';
 
 interface DynamicIslandProps {
@@ -9,6 +10,7 @@ interface DynamicIslandProps {
   connected: boolean;
   pomodoro: UsePomodoroResult;
   suppressStandalonePomo?: boolean;
+  aiAlertMode?: AiAlertMode;
   sendCommand: (cmd: AirDeskCommand) => void;
 }
 
@@ -408,7 +410,7 @@ function stepText(task: AiTaskState): string | null {
   return null;
 }
 
-export default function DynamicIsland({ activeTask, tasks, connected, pomodoro, suppressStandalonePomo = false, sendCommand }: DynamicIslandProps) {
+export default function DynamicIsland({ activeTask, tasks, connected, pomodoro, suppressStandalonePomo = false, aiAlertMode = 'island', sendCommand }: DynamicIslandProps) {
   const [expanded, setExpanded] = useState(false);
   const [cycleIndex, setCycleIndex] = useState(0);
   const [dismissed, setDismissed] = useState<Record<string, number>>({});
@@ -479,6 +481,51 @@ export default function DynamicIsland({ activeTask, tasks, connected, pomodoro, 
     [visibleTasks, displayedTask?.id]
   );
 
+  const hasExpandableTaskRef = useRef(false);
+  hasExpandableTaskRef.current = tasks.some((task) => task.status !== 'idle') || pomodoro.status !== 'idle';
+  const pendingTapRef = useRef<{ taskId: string; expiresAt: number } | null>(null);
+
+  useEffect(() => {
+    const onNotificationTap = (event: Event) => {
+      const taskId = (event as CustomEvent<{ taskId?: string }>).detail?.taskId;
+      if (taskId) {
+        setArchivedIds((prev) => {
+          if (!(taskId in prev)) return prev;
+          const next = { ...prev };
+          delete next[taskId];
+          return next;
+        });
+      }
+      if (hasExpandableTaskRef.current) {
+        pendingTapRef.current = null;
+        setExpanded(true);
+      } else if (taskId) {
+        pendingTapRef.current = { taskId, expiresAt: Date.now() + 8000 };
+      }
+    };
+    window.addEventListener('airdesk:notification-tap', onNotificationTap);
+    return () => window.removeEventListener('airdesk:notification-tap', onNotificationTap);
+  }, []);
+
+  useEffect(() => {
+    const pending = pendingTapRef.current;
+    if (!pending) return;
+    if (Date.now() > pending.expiresAt) {
+      pendingTapRef.current = null;
+      return;
+    }
+    if (tasks.some((task) => task.id === pending.taskId && task.status !== 'idle')) {
+      pendingTapRef.current = null;
+      setArchivedIds((prev) => {
+        if (!(pending.taskId in prev)) return prev;
+        const next = { ...prev };
+        delete next[pending.taskId];
+        return next;
+      });
+      setExpanded(true);
+    }
+  }, [tasks]);
+
   useEffect(() => {
     if (!isActive && visibleTasks.length === 0) setExpanded(false);
   }, [isActive, visibleTasks.length]);
@@ -498,7 +545,7 @@ export default function DynamicIsland({ activeTask, tasks, connected, pomodoro, 
   const aiAuraTask = visibleTasks.find(
     (t) => t.needsAttention && dismissed[t.id] !== t.alertSeq && AURA_COLOR[t.status] != null
   );
-  const aiAuraActive = aiAuraTask != null;
+  const aiAuraActive = aiAlertMode !== 'notify' && aiAuraTask != null;
   const pomoAuraActive = pomodoro.status === 'finished' && pomodoro.needsAttention;
   const auraActive = aiAuraActive || pomoAuraActive;
   const auraRgb = aiAuraActive && aiAuraTask
@@ -527,6 +574,8 @@ export default function DynamicIsland({ activeTask, tasks, connected, pomodoro, 
       ? Math.max(0, Math.min(100, ((pomodoro.totalMs - pomodoro.remainingMs) / pomodoro.totalMs) * 100))
       : 100;
 
+  const showPopover = expanded && (pomoActive || aiActive || visibleTasks.length > 0);
+
   return (
     <>
       {/* ── Screen-edge attention breathing aura ── */}
@@ -545,7 +594,7 @@ export default function DynamicIsland({ activeTask, tasks, connected, pomodoro, 
       </div>
 
       {/* Tap-away backdrop for the popover */}
-      {expanded && (
+      {showPopover && (
         <button
           aria-label="关闭任务列表"
           className="fixed inset-0 z-40 cursor-default bg-black/20 backdrop-blur-[2px]"
@@ -717,7 +766,7 @@ export default function DynamicIsland({ activeTask, tasks, connected, pomodoro, 
         </button>
 
         {/* ── Expanded Multi-Task Popover ── */}
-        {expanded && (
+        {showPopover && (
           <div
             className="ad-drop ad-obsidian pointer-events-auto mt-3 w-[min(520px,84vw)] overflow-hidden rounded-[26px] !bg-[#0b0d13]/96 p-2"
             role="dialog"
@@ -806,6 +855,7 @@ export default function DynamicIsland({ activeTask, tasks, connected, pomodoro, 
                     return (
                       <div
                         key={task.id}
+                        data-task-id={task.id}
                         className="rounded-[20px] border border-white/[0.05] bg-white/[0.025] px-4 py-3.5"
                       >
                         {task.phase && <PhaseRail phase={task.phase} />}
